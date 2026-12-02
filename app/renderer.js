@@ -2,39 +2,7 @@ let currentStatus = null;
 let dailyQueue = [];
 let activeProblem = null;
 let arenaInitializedProblem = false;
-const telemetryBySlug = loadSavedTelemetry();
-let vivaCooldownUntilMs = 0;
-
-function loadSavedTelemetry() {
-  try {
-    const raw = localStorage.getItem('gamelock_telemetry_v2');
-    if (!raw) return {};
-    const parsed = JSON.parse(raw);
-    return parsed && typeof parsed.items === 'object' ? parsed.items : {};
-  } catch {
-    return {};
-  }
-}
-
-function persistTelemetry() {
-  try {
-    const dayKey = (currentStatus && currentStatus.gamingDayKey) || '';
-    localStorage.setItem('gamelock_telemetry_v2', JSON.stringify({ dayKey, items: telemetryBySlug }));
-  } catch {}
-}
-
-function resetStaleDayTelemetryIfNeeded(dayKey) {
-  if (!dayKey) return;
-  try {
-    const raw = localStorage.getItem('gamelock_telemetry_v2');
-    if (!raw) return;
-    const parsed = JSON.parse(raw);
-    if (parsed && parsed.dayKey && parsed.dayKey !== dayKey) {
-      Object.keys(telemetryBySlug).forEach(k => delete telemetryBySlug[k]);
-      persistTelemetry();
-    }
-  } catch {}
-}
+let lastKnownSolvedCount = -1;
 
 function showToast(msg, isError = false) {
   const el = document.getElementById('toast');
@@ -43,7 +11,7 @@ function showToast(msg, isError = false) {
   clearTimeout(showToast._timer);
   showToast._timer = setTimeout(() => {
     el.classList.add('hidden');
-  }, 3200);
+  }, 3400);
 }
 
 function switchTab(tabId) {
@@ -71,17 +39,23 @@ function getTitle(p) { return p.Title || p.title || ''; }
 function getCategory(p) { return p.Category || p.category || 'DP'; }
 function getDifficulty(p) { return p.Difficulty || p.difficulty || 'Medium'; }
 function isRev(p) { return Boolean(p.IsRevision || p.isRevision); }
-function isDone(p) { return Boolean(p.KeystrokeProofOk && p.VivaPassed && p.LeetCodeAcceptedOk); }
-
-function formatClockSeconds(sec) {
-  const m = Math.floor(sec / 60);
-  const s = sec % 60;
-  return `${m}:${String(s).padStart(2, '0')}`;
-}
+function isDone(p) { return Boolean(p.LeetCodeAcceptedOk); }
 
 function checkIconHtml(done) {
   if (!done) return `<span class="check-circle"></span>`;
   return `<span class="check-circle checked"><svg width="9" height="9" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg></span>`;
+}
+
+async function triggerAutoSyncBurst() {
+  const lbl = document.getElementById('auto-sync-label');
+  if (lbl) lbl.textContent = 'Checking submission...';
+
+  const res = await window.ironGate.syncSubmissions();
+  await refreshStatus();
+
+  if (lbl) {
+    lbl.textContent = (res && res.unlockedNow) ? 'Unlocked' : 'Auto-verifies on Submit';
+  }
 }
 
 async function initArenaWebview() {
@@ -90,37 +64,24 @@ async function initArenaWebview() {
   arenaWv.setAttribute('preload', `file:///${preloadPath.replace(/\\/g, '/')}`);
 
   arenaWv.addEventListener('ipc-message', (event) => {
-    if (event.channel === 'arena-telemetry' && activeProblem) {
-      const data = event.args[0] || {};
-      const slug = getSlug(activeProblem);
-      if (data.url && data.url.toLowerCase().includes(`/problems/${slug.toLowerCase()}`)) {
-        const prev = telemetryBySlug[slug] || { keys: 0, tokens: 0, seconds: 0, pastes: 0 };
-        telemetryBySlug[slug] = {
-          keys: Math.max(prev.keys, data.authenticKeystrokes || 0),
-          tokens: Math.max(prev.tokens, data.uniqueTokenCount || 0),
-          seconds: Math.max(prev.seconds, data.activeCodingSeconds || 0),
-          pastes: Math.max(prev.pastes, data.blockedPasteCount || 0)
-        };
-        persistTelemetry();
-        renderHudTelemetry();
-      }
-    } else if (event.channel === 'arena-paste-blocked') {
-      handlePasteBlocked();
+    if (event.channel === 'arena-paste-blocked') {
+      showToast('Paste disabled in Practice', true);
+    } else if (event.channel === 'arena-accepted-detected') {
+      // Instant check as soon as LeetCode displays "Accepted"!
+      triggerAutoSyncBurst();
+      setTimeout(triggerAutoSyncBurst, 2500);
+    } else if (event.channel === 'arena-submit-triggered') {
+      // Follow-up checks after Submit click while LeetCode runs test cases
+      const lbl = document.getElementById('auto-sync-label');
+      if (lbl) lbl.textContent = 'Waiting for Accepted...';
+      setTimeout(triggerAutoSyncBurst, 3500);
+      setTimeout(triggerAutoSyncBurst, 7500);
+      setTimeout(triggerAutoSyncBurst, 12500);
     }
   });
 }
 
-function handlePasteBlocked() {
-  if (activeProblem) {
-    const slug = getSlug(activeProblem);
-    const prev = telemetryBySlug[slug] || { keys: 0, tokens: 0, seconds: 0, pastes: 0 };
-    prev.pastes += 1;
-    telemetryBySlug[slug] = prev;
-  }
-  showToast('Paste disabled in Practice', true);
-}
-
-window.ironGate.onPasteBlocked(() => handlePasteBlocked());
+window.ironGate.onPasteBlocked(() => showToast('Paste disabled in Practice', true));
 window.ironGate.onNavigationBlocked(() => showToast('Solutions are hidden during lock', true));
 window.ironGate.onGameIntercepted((info) => {
   showToast(`${info.processName} is locked`, true);
@@ -129,36 +90,6 @@ window.ironGate.onGameIntercepted((info) => {
     openProblemInArena(dailyQueue.find(p => !isDone(p)) || dailyQueue[0]);
   }
 });
-
-function renderHudTelemetry() {
-  const btnVerify = document.getElementById('btn-verify-solve');
-  const keysEl = document.getElementById('pill-keys');
-  const timeEl = document.getElementById('pill-time');
-
-  if (!activeProblem) {
-    keysEl.textContent = '0/65 keys';
-    timeEl.textContent = '0:00 / 1:30';
-    btnVerify.disabled = true;
-    return;
-  }
-
-  const slug = getSlug(activeProblem);
-  const t = telemetryBySlug[slug] || { keys: 0, tokens: 0, seconds: 0, pastes: 0 };
-
-  keysEl.textContent = `${t.keys}/65 keys`;
-  timeEl.textContent = `${formatClockSeconds(t.seconds)} / 1:30`;
-
-  keysEl.classList.toggle('ready', t.keys >= 65 && t.tokens >= 12);
-  timeEl.classList.toggle('ready', t.seconds >= 90);
-
-  if (isDone(activeProblem)) {
-    btnVerify.disabled = true;
-    btnVerify.textContent = 'Verified';
-  } else {
-    btnVerify.disabled = false;
-    btnVerify.textContent = 'Verify';
-  }
-}
 
 async function openProblemInArena(prob) {
   arenaInitializedProblem = true;
@@ -173,11 +104,9 @@ async function openProblemInArena(prob) {
   const targetUrl = `https://leetcode.com/problems/${slug}/description/`;
   if (!wv.getURL().toLowerCase().includes(`/problems/${slug.toLowerCase()}`)) {
     wv.loadURL(targetUrl);
-    try { wv.send('reset-problem-telemetry'); } catch {}
   }
 
   renderProblemLists();
-  renderHudTelemetry();
 }
 
 function renderProblemLists() {
@@ -237,10 +166,24 @@ async function refreshStatus() {
   }
 
   currentStatus = st;
-  resetStaleDayTelemetryIfNeeded(st.gamingDayKey);
   document.getElementById('ist-clock').textContent = st.istNowIso !== 'UNVERIFIED'
     ? st.istNowIso.slice(11, 16)
     : '--:--';
+
+  const solvedCount = st.solvedTodayCount || 0;
+  if (lastKnownSolvedCount !== -1 && solvedCount > lastKnownSolvedCount) {
+    if (solvedCount >= 5) {
+      showToast('5 of 5 verified · Games unlocked until 1:30 AM');
+    } else {
+      showToast(`Verified ${solvedCount} of 5`);
+      // Auto-advance to next unsolved problem in Practice!
+      if (st.dailyProblems && st.dailyProblems.length === 5) {
+        const nextPending = st.dailyProblems.find(p => !isDone(p));
+        if (nextPending) openProblemInArena(nextPending);
+      }
+    }
+  }
+  lastKnownSolvedCount = solvedCount;
 
   const dot = document.getElementById('top-status-dot');
   const topText = document.getElementById('top-status-text');
@@ -248,7 +191,7 @@ async function refreshStatus() {
   const subline = document.getElementById('status-subline');
   const heroBtn = document.getElementById('btn-hero-primary');
 
-  const remaining = Math.max(0, 5 - (st.solvedTodayCount || 0));
+  const remaining = Math.max(0, 5 - solvedCount);
 
   if (!st.strictLockActive) {
     dot.className = 'dot dot-grace';
@@ -298,8 +241,10 @@ async function refreshStatus() {
     };
   }
 
-  document.getElementById('nav-progress-badge').textContent = `${st.solvedTodayCount}/5`;
-  document.getElementById('stat-today-solved').textContent = `${st.solvedTodayCount} of 5`;
+  document.getElementById('nav-progress-badge').textContent = `${solvedCount}/5`;
+  document.getElementById('stat-today-solved').textContent = `${solvedCount} of 5`;
+  const arenaSolvedPill = document.getElementById('arena-solved-pill');
+  if (arenaSolvedPill) arenaSolvedPill.textContent = `${solvedCount} of 5`;
 
   const lcInput = document.getElementById('input-lc-username');
   const saveBtn = document.getElementById('btn-save-username');
@@ -340,7 +285,6 @@ async function refreshStatus() {
       if (updated) activeProblem = updated;
     }
     renderProblemLists();
-    renderHudTelemetry();
   }
 }
 
@@ -426,8 +370,13 @@ async function syncLeetCodeAndQueue() {
   }
 }
 
-document.getElementById('btn-sync-top').addEventListener('click', syncLeetCodeAndQueue);
-document.getElementById('btn-rebuild-queue').addEventListener('click', syncLeetCodeAndQueue);
+document.getElementById('btn-sync-top').addEventListener('click', async () => {
+  await triggerAutoSyncBurst();
+  await syncLeetCodeAndQueue();
+});
+document.getElementById('btn-rebuild-queue').addEventListener('click', async () => {
+  await triggerAutoSyncBurst();
+});
 document.getElementById('btn-sync-accounts').addEventListener('click', async () => {
   await syncLeetCodeAndQueue();
   showToast('Synced');
@@ -446,92 +395,10 @@ btnSt.addEventListener('click', () => {
   document.getElementById('accounts-webview').loadURL('https://takeuforward.org/strivers-a2z-dsa-course/strivers-a2z-dsa-course-sheet-2');
 });
 
-document.getElementById('btn-verify-solve').addEventListener('click', async () => {
-  if (!activeProblem) return;
-  const slug = getSlug(activeProblem);
-  const t = telemetryBySlug[slug] || { keys: 0, tokens: 0, seconds: 0, pastes: 0 };
-
-  if (t.keys < 65 || t.tokens < 12) {
-    return showToast(`Type solution in editor (${t.keys}/65 keys)`, true);
-  }
-  if (t.seconds < 90) {
-    return showToast(`Keep coding (${formatClockSeconds(t.seconds)} / 1:30)`, true);
-  }
-
-  await openVivaModal(activeProblem);
-});
-
-async function openVivaModal(prob) {
-  const slug = getSlug(prob);
-  const viva = await window.ironGate.prepareViva(slug);
-  if (!viva) return;
-
-  const modal = document.getElementById('viva-modal');
-  document.getElementById('viva-question-text').textContent = viva.question;
-  const feedback = document.getElementById('viva-feedback');
-  feedback.textContent = '';
-
-  const optsDiv = document.getElementById('viva-options');
-  optsDiv.innerHTML = '';
-
-  viva.options.forEach((optText, idx) => {
-    const b = document.createElement('button');
-    b.className = 'viva-opt-btn';
-    b.textContent = optText;
-    b.addEventListener('click', async () => {
-      if (Date.now() < vivaCooldownUntilMs) {
-        const waitSec = Math.ceil((vivaCooldownUntilMs - Date.now()) / 1000);
-        feedback.textContent = `Wait ${waitSec}s`;
-        return;
-      }
-
-      if (idx !== viva.correctIndex) {
-        vivaCooldownUntilMs = Date.now() + 15000;
-        feedback.textContent = 'Incorrect · Wait 15s';
-        setTimeout(() => {
-          if (!modal.classList.contains('hidden')) openVivaModal(prob);
-        }, 15000);
-        return;
-      }
-
-      feedback.textContent = 'Verifying submission...';
-      const t = telemetryBySlug[slug] || { keys: 0, tokens: 0, seconds: 0, pastes: 0 };
-      const verifyRes = await window.ironGate.verifyProblem({
-        titleSlug: slug,
-        authenticKeystrokes: t.keys,
-        uniqueTokenCount: t.tokens,
-        activeCodingSeconds: t.seconds,
-        blockedPasteCount: t.pastes,
-        vivaPassed: true
-      });
-
-      if (!verifyRes.ok) {
-        feedback.textContent = verifyRes.error;
-        return;
-      }
-
-      modal.classList.add('hidden');
-      if (verifyRes.unlockedNow) {
-        showToast('Unlocked until 1:30 AM');
-        switchTab('dashboard');
-      } else {
-        showToast(`Verified (${verifyRes.solvedTodayCount}/5)`);
-      }
-      await refreshStatus();
-    });
-    optsDiv.appendChild(b);
-  });
-
-  modal.classList.remove('hidden');
-}
-
-document.getElementById('btn-close-viva').addEventListener('click', () => {
-  document.getElementById('viva-modal').classList.add('hidden');
-});
-
 (async function boot() {
   await initArenaWebview();
   await refreshStatus();
   await syncLeetCodeAndQueue();
+  await triggerAutoSyncBurst();
   setInterval(refreshStatus, 2500);
 })();

@@ -214,6 +214,13 @@ namespace IronGateLock
             return shifted.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
         }
 
+        public static DateTime GetGamingDayStartUtc(DateTime istNow)
+        {
+            DateTime gamingDate = istNow.AddHours(-5).Date;
+            DateTime startIst = gamingDate.AddHours(5);
+            return startIst.AddMinutes(-330);
+        }
+
         public static DateTime GetTonightCutoffUtc(DateTime istNow)
         {
             DateTime gamingDate = istNow.AddHours(-5).Date;
@@ -385,6 +392,8 @@ namespace IronGateLock
 
     public static class LeetCodeServerVerifier
     {
+        public static string GraphQlEndpointUrl = "https://leetcode.com/graphql";
+
         public static bool FetchUserStatsAndRecentAc(
             string username,
             out int totalUniqueSolved,
@@ -404,7 +413,7 @@ namespace IronGateLock
             try
             {
                 ServicePointManager.SecurityProtocol = SecurityProtocolType.Tls12;
-                HttpWebRequest req = (HttpWebRequest)WebRequest.Create("https://leetcode.com/graphql");
+                HttpWebRequest req = (HttpWebRequest)WebRequest.Create(GraphQlEndpointUrl);
                 req.Method = "POST";
                 req.ContentType = "application/json";
                 req.UserAgent = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) GameLockVerifier/2.0";
@@ -738,6 +747,24 @@ namespace IronGateLock
                     if (!_isDevTestMode && tickCounter % 8 == 0)
                     {
                         EnsureWatchdogAlive();
+                    }
+
+                    // Auto-poll LeetCode every ~15 seconds while locked so submitting on LeetCode unlocks 1->2->3->4->5 automatically!
+                    if (tickCounter % 20 == 2)
+                    {
+                        bool shouldPoll = false;
+                        lock (_stateLock)
+                        {
+                            shouldPoll = _state.StrictLockActive &&
+                                         _currentEffectiveMode == "LOCKED" &&
+                                         !string.IsNullOrWhiteSpace(_state.LeetCodeUsername) &&
+                                         _state.DailyProblems != null &&
+                                         _state.DailyProblems.Count == 5;
+                        }
+                        if (shouldPoll)
+                        {
+                            AutoSyncSubmissionsFromLeetCode();
+                        }
                     }
 
                     EvaluateAndEnforce();
@@ -1203,6 +1230,10 @@ namespace IronGateLock
                 else if (path == "/api/verify-problem" && ctx.Request.HttpMethod == "POST")
                 {
                     responsePayload = HandleVerifyProblem(jss.Deserialize<Dictionary<string, object>>(body));
+                }
+                else if (path == "/api/sync-submissions" && ctx.Request.HttpMethod == "POST")
+                {
+                    responsePayload = AutoSyncSubmissionsFromLeetCode();
                 }
                 else if (path == "/api/notify-intercept" && ctx.Request.HttpMethod == "POST")
                 {
@@ -1723,6 +1754,105 @@ namespace IronGateLock
                 return res;
             }
         }
+
+        public Dictionary<string, object> AutoSyncSubmissionsFromLeetCode()
+        {
+            DateTime utcNow;
+            string src;
+            if (!TrustedTimeOracle.TryGetVerifiedUtc(out utcNow, out src))
+            {
+                return ErrorObj("Network time unavailable.");
+            }
+
+            DateTime istNow = TrustedTimeOracle.UtcToIst(utcNow);
+            long nowUnix = TrustedTimeOracle.ToUnixSeconds(utcNow);
+            long dayStartUnix = TrustedTimeOracle.ToUnixSeconds(TrustedTimeOracle.GetGamingDayStartUtc(istNow));
+
+            string username;
+            lock (_stateLock)
+            {
+                username = _state.LeetCodeUsername;
+                if (string.IsNullOrWhiteSpace(username) || _state.DailyProblems == null || _state.DailyProblems.Count == 0)
+                {
+                    Dictionary<string, object> empty = new Dictionary<string, object>();
+                    empty["ok"] = true;
+                    empty["solvedTodayCount"] = 0;
+                    empty["unlockedNow"] = false;
+                    return empty;
+                }
+            }
+
+            int totalSolved;
+            List<Dictionary<string, string>> recentAc;
+            string lcError;
+            if (!LeetCodeServerVerifier.FetchUserStatsAndRecentAc(username, out totalSolved, out recentAc, out lcError))
+            {
+                return ErrorObj(lcError);
+            }
+
+            lock (_stateLock)
+            {
+                int prevDone = _state.DailyProblems.Count(p => p.KeystrokeProofOk && p.VivaPassed && p.LeetCodeAcceptedOk);
+                bool changed = false;
+
+                foreach (AssignedProblemState prob in _state.DailyProblems)
+                {
+                    if (prob.LeetCodeAcceptedOk && prob.KeystrokeProofOk && prob.VivaPassed)
+                    {
+                        continue;
+                    }
+
+                    foreach (Dictionary<string, string> sub in recentAc)
+                    {
+                        if (string.Equals(sub["titleSlug"], prob.TitleSlug, StringComparison.OrdinalIgnoreCase))
+                        {
+                            long subTs = 0;
+                            long.TryParse(sub["timestamp"], out subTs);
+                            if (subTs >= dayStartUnix)
+                            {
+                                prob.KeystrokeProofOk = true;
+                                prob.VivaPassed = true;
+                                prob.LeetCodeAcceptedOk = true;
+                                prob.VerifiedSubmissionId = sub["id"];
+                                prob.CompletedAtUnix = nowUnix;
+                                _state.SolvedSlugDates[prob.TitleSlug] = istNow.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+                                changed = true;
+                                Log("Auto-verified Accepted LeetCode submission for '" + prob.TitleSlug + "' (id=" + sub["id"] + ")");
+                                break;
+                            }
+                        }
+                    }
+                }
+
+                int newDone = _state.DailyProblems.Count(p => p.KeystrokeProofOk && p.VivaPassed && p.LeetCodeAcceptedOk);
+                bool unlockedNow = false;
+
+                if (newDone >= 5 && _state.UnlockedUntilUnixUtc <= nowUnix &&
+                    (!TrustedTimeOracle.IsInAfterCutoffCurfew(istNow) || istNow.DayOfWeek == DayOfWeek.Saturday))
+                {
+                    DateTime cutoffUtc = TrustedTimeOracle.GetTonightCutoffUtc(istNow);
+                    _state.UnlockedUntilUnixUtc = TrustedTimeOracle.ToUnixSeconds(cutoffUtc);
+                    _state.GraceStartedUnixUtc = 0;
+                    changed = true;
+                    unlockedNow = true;
+                    Log("ALL 5/5 PROBLEMS AUTO-VERIFIED ON LEETCODE! Unlocking games until 1:30 AM IST.");
+                }
+
+                if (changed)
+                {
+                    SaveVaultUnlocked();
+                    EvaluateAndEnforce();
+                }
+
+                Dictionary<string, object> res = new Dictionary<string, object>();
+                res["ok"] = true;
+                res["previousCount"] = prevDone;
+                res["solvedTodayCount"] = newDone;
+                res["unlockedNow"] = unlockedNow;
+                res["unlockedUntilUnixUtc"] = _state.UnlockedUntilUnixUtc;
+                return res;
+            }
+        }
     }
 
     public class GameLockWindowsService : ServiceBase
@@ -1771,6 +1901,7 @@ namespace IronGateLock
                     else if (args[i] == "--port" && i + 1 < args.Length) int.TryParse(args[++i], out port);
                     else if (args[i] == "--vault-dir" && i + 1 < args.Length) vaultDir = args[++i];
                     else if (args[i] == "--mock-lockfile" && i + 1 < args.Length) ValorantMatchInspector.CustomLockfileOverridePath = args[++i];
+                    else if (args[i] == "--mock-leetcode-url" && i + 1 < args.Length && devTestMode) LeetCodeServerVerifier.GraphQlEndpointUrl = args[++i];
                 }
             }
 

@@ -1,16 +1,13 @@
 const { ipcRenderer } = require('electron');
 
-let authenticKeystrokes = 0;
 let blockedPasteCount = 0;
-let activeCodingSeconds = 0;
-let lastKeystrokeEpochMs = 0;
-let tokenBuffer = '';
-const uniqueTokens = new Set();
+let lastNotifiedAcceptedText = '';
 
 function isOnProblemPage() {
   return /leetcode\.com\/problems\//i.test(window.location.href);
 }
 
+// Block external paste & drag-drop inside LeetCode problem pages
 window.addEventListener('paste', (e) => {
   if (!isOnProblemPage()) return;
   e.preventDefault();
@@ -38,62 +35,40 @@ window.addEventListener('contextmenu', (e) => {
   }
 }, true);
 
-window.addEventListener('keydown', (e) => {
+// Detect Submit button click or Ctrl+Enter shortcut to trigger rapid background sync
+window.addEventListener('click', (e) => {
   if (!isOnProblemPage()) return;
-  if (e.repeat) return;
-  if (e.ctrlKey || e.metaKey || e.altKey) return;
-
-  const key = e.key || '';
-  const ignored = [
-    'Shift', 'Control', 'Alt', 'Meta', 'CapsLock', 'Tab', 'Escape',
-    'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight',
-    'Home', 'End', 'PageUp', 'PageDown', 'Insert', 'NumLock'
-  ];
-  if (ignored.includes(key) || key.startsWith('F')) return;
-
-  const inEditor =
-    (document.activeElement &&
-      document.activeElement.closest &&
-      document.activeElement.closest('.monaco-editor, [data-mode-id], textarea')) ||
-    key.length === 1 ||
-    key === 'Enter' ||
-    key === 'Backspace';
-
-  if (!inEditor) return;
-
-  authenticKeystrokes++;
-  lastKeystrokeEpochMs = Date.now();
-
-  if (/^[a-zA-Z0-9_]$/.test(key)) {
-    tokenBuffer += key;
-    if (tokenBuffer.length >= 2) {
-      uniqueTokens.add(tokenBuffer.slice(0, 16));
-    }
-  } else {
-    if (tokenBuffer.length >= 1) {
-      uniqueTokens.add(tokenBuffer);
-      tokenBuffer = '';
-    }
-    if (/^[+\-*/%=<>!&|[\]{}()]$/.test(key)) {
-      uniqueTokens.add('op_' + key);
+  const btn = e.target && e.target.closest && e.target.closest('button, [data-e2e-locator="console-submit-button"]');
+  if (btn) {
+    const label = (btn.textContent || '').trim().toLowerCase();
+    const locator = btn.getAttribute('data-e2e-locator') || '';
+    if (label === 'submit' || locator === 'console-submit-button') {
+      lastNotifiedAcceptedText = '';
+      ipcRenderer.sendToHost('arena-submit-triggered');
     }
   }
 }, true);
 
-setInterval(() => {
+window.addEventListener('keydown', (e) => {
   if (!isOnProblemPage()) return;
-  if (Date.now() - lastKeystrokeEpochMs < 25000) {
-    activeCodingSeconds++;
+  if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
+    lastNotifiedAcceptedText = '';
+    ipcRenderer.sendToHost('arena-submit-triggered');
   }
+}, true);
 
-  ipcRenderer.sendToHost('arena-telemetry', {
-    url: window.location.href,
-    authenticKeystrokes,
-    uniqueTokenCount: uniqueTokens.size,
-    activeCodingSeconds,
-    blockedPasteCount
-  });
-}, 1000);
+// Watch DOM for LeetCode's green "Accepted" submission verdict
+function checkAcceptedVerdict() {
+  if (!isOnProblemPage()) return;
+  const verdictEl = document.querySelector('[data-e2e-locator="submission-result"]');
+  if (verdictEl) {
+    const txt = (verdictEl.textContent || '').trim();
+    if (/^accepted$/i.test(txt) && lastNotifiedAcceptedText !== window.location.href + '::Accepted') {
+      lastNotifiedAcceptedText = window.location.href + '::Accepted';
+      ipcRenderer.sendToHost('arena-accepted-detected');
+    }
+  }
+}
 
 function injectSpoilerShieldCss() {
   if (!window.location.hostname.includes('leetcode.com')) return;
@@ -129,16 +104,9 @@ window.addEventListener('DOMContentLoaded', () => {
   injectSpoilerShieldCss();
   hideDynamicSpoilerTabs();
 });
+
 setInterval(() => {
   injectSpoilerShieldCss();
   hideDynamicSpoilerTabs();
-}, 1200);
-
-ipcRenderer.on('reset-problem-telemetry', () => {
-  authenticKeystrokes = 0;
-  blockedPasteCount = 0;
-  activeCodingSeconds = 0;
-  lastKeystrokeEpochMs = 0;
-  tokenBuffer = '';
-  uniqueTokens.clear();
-});
+  checkAcceptedVerdict();
+}, 1000);

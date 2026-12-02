@@ -92,9 +92,33 @@ async function main() {
     ]);
   }
 
+  let mockAcceptedSubmissions = [];
+  const mockLeetCodeServer = http.createServer((req, res) => {
+    res.setHeader('Content-Type', 'application/json');
+    res.end(JSON.stringify({
+      data: {
+        matchedUser: {
+          submitStatsGlobal: {
+            acSubmissionNum: [{ difficulty: 'All', count: mockAcceptedSubmissions.length }]
+          }
+        },
+        recentAcSubmissionList: mockAcceptedSubmissions
+      }
+    }));
+  });
+  await new Promise(resolve => mockLeetCodeServer.listen(0, '127.0.0.1', resolve));
+  const mockLcPort = mockLeetCodeServer.address().port;
+  const mockLcUrl = `http://127.0.0.1:${mockLcPort}/graphql`;
+
   const svcProc = spawn(
     coreExe,
-    ['--console', '--dev-test', '--port', String(TEST_PORT), '--vault-dir', vaultDir, '--mock-lockfile', mockLockfile],
+    [
+      '--console', '--dev-test',
+      '--port', String(TEST_PORT),
+      '--vault-dir', vaultDir,
+      '--mock-lockfile', mockLockfile,
+      '--mock-leetcode-url', mockLcUrl
+    ],
     { stdio: 'pipe' }
   );
 
@@ -148,6 +172,27 @@ async function main() {
     assert.strictEqual(cheatVerify.ok, false);
     console.log('  PASS: Low-keystroke external paste cheat rejected ->', cheatVerify.error);
 
+    // Test Automatic LeetCode Submission Sync (1 -> 2 -> 5)
+    const nowSec = Math.floor(Date.now() / 1000);
+    mockAcceptedSubmissions = [
+      { id: '101', title: 'Fibonacci Number', titleSlug: 'fibonacci-number', timestamp: String(nowSec) },
+      { id: '102', title: 'Climbing Stairs', titleSlug: 'climbing-stairs', timestamp: String(nowSec) }
+    ];
+    const sync2 = await api('/api/sync-submissions', 'POST', {});
+    assert.strictEqual(sync2.ok, true);
+    assert.strictEqual(sync2.solvedTodayCount, 2, 'Should auto-verify 2 of 5 problems');
+    console.log('  PASS: Auto-sync verified 2/5 Accepted LeetCode submissions automatically!');
+
+    mockAcceptedSubmissions.push(
+      { id: '103', title: 'Min Cost Climbing Stairs', titleSlug: 'min-cost-climbing-stairs', timestamp: String(nowSec) },
+      { id: '104', title: 'House Robber', titleSlug: 'house-robber', timestamp: String(nowSec) },
+      { id: '105', title: 'House Robber II', titleSlug: 'house-robber-ii', timestamp: String(nowSec) }
+    );
+    const sync5 = await api('/api/sync-submissions', 'POST', {});
+    assert.strictEqual(sync5.ok, true);
+    assert.strictEqual(sync5.solvedTodayCount, 5, 'Should auto-verify all 5/5 problems');
+    console.log('  PASS: Auto-sync verified all 5/5 Accepted LeetCode submissions!');
+
     console.log('\n=== [5/5] Verifying 1:30 AM Cutoff -> INGAME Match Grace -> MENUS Auto-Lock! ===');
     currentMockLoopState = 'INGAME';
     await api('/api/dev-set-unlock-seconds', 'POST', { seconds: 3 });
@@ -182,6 +227,7 @@ async function main() {
     }
     try { svcProc.kill(); } catch {}
     mockRiotServer.close();
+    mockLeetCodeServer.close();
     await sleep(400);
     try { fs.rmSync(tmpDir, { recursive: true, force: true }); } catch {}
   }

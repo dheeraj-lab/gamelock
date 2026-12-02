@@ -352,6 +352,7 @@ ipcMain.handle('service:configure', async (_evt, payload) => await callLockServi
 ipcMain.handle('service:activate-strict-lock', async () => await callLockService('/api/activate-strict-lock', 'POST', {}));
 ipcMain.handle('service:start-problem', async (_evt, titleSlug) => await callLockService('/api/start-problem', 'POST', { titleSlug }));
 ipcMain.handle('service:verify-problem', async (_evt, payload) => await callLockService('/api/verify-problem', 'POST', payload));
+ipcMain.handle('service:sync-submissions', async () => await callLockService('/api/sync-submissions', 'POST', {}));
 
 ipcMain.handle('leetcode:sync-and-build-queue', async () => {
   await ensureServiceReachable();
@@ -388,6 +389,11 @@ ipcMain.handle('leetcode:sync-and-build-queue', async () => {
       dailyQueue = regRes.dailyProblems;
     }
   }
+
+  // Also trigger immediate submission sync against LeetCode
+  try {
+    await callLockService('/api/sync-submissions', 'POST', {});
+  } catch {}
 
   return {
     ok: true,
