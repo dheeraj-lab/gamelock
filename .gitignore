@@ -1,0 +1,10 @@
+# Dependencies & heavy build outputs (>100MB Electron binaries)
+app/node_modules/
+dist/
+build/
+GameLock.exe
+
+# Logs & OS files
+*.log
+.DS_Store
+Thumbs.db

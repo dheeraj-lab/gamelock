@@ -1,0 +1,16 @@
+{
+  "name": "irongate-game-lock",
+  "version": "1.0.0",
+  "description": "GameLock Practice UI",
+  "main": "main.js",
+  "scripts": {
+    "start": "electron ."
+  },
+  "dependencies": {
+    "electron": "^31.0.0"
+  },
+  "devDependencies": {
+    "@electron/packager": "^20.3.1",
+    "rcedit": "^5.0.2"
+  }
+}

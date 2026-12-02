@@ -1,0 +1,601 @@
+{
+  "version": "2.0.0",
+  "curriculumName": "Striver DP",
+  "dailyTarget": 5,
+  "mixPolicy": {
+    "newProblemsTarget": 4,
+    "revisionProblemsTarget": 1,
+    "minSolvedBeforeRevision": 3,
+    "revisionCooldownDays": 2
+  },
+  "problems": [
+    {
+      "order": 1,
+      "leetcodeId": 509,
+      "title": "Fibonacci Number",
+      "titleSlug": "fibonacci-number",
+      "difficulty": "Easy",
+      "category": "1D DP",
+      "relatedSlugs": ["climbing-stairs", "house-robber"],
+      "viva": {
+        "question": "Space complexity of space-optimized iterative Fibonacci DP?",
+        "options": ["O(1)", "O(n log n)", "O(2^n)", "O(n^2)"],
+        "correctIndex": 0
+      }
+    },
+    {
+      "order": 2,
+      "leetcodeId": 70,
+      "title": "Climbing Stairs",
+      "titleSlug": "climbing-stairs",
+      "difficulty": "Easy",
+      "category": "1D DP",
+      "relatedSlugs": ["fibonacci-number", "min-cost-climbing-stairs", "house-robber"],
+      "viva": {
+        "question": "Recurrence relation for ways to reach step i?",
+        "options": ["dp[i] = dp[i-1] + dp[i-2]", "dp[i] = max(dp[i-1], dp[i-2]) + 1", "dp[i] = dp[i-1] * dp[i-2]", "dp[i] = dp[i/2] + 1"],
+        "correctIndex": 0
+      }
+    },
+    {
+      "order": 3,
+      "leetcodeId": 746,
+      "title": "Min Cost Climbing Stairs",
+      "titleSlug": "min-cost-climbing-stairs",
+      "difficulty": "Easy",
+      "category": "1D DP",
+      "relatedSlugs": ["climbing-stairs", "house-robber"],
+      "viva": {
+        "question": "What does dp[i] represent in Min Cost Climbing Stairs?",
+        "options": ["Minimum cost to reach step i", "Total number of stairs", "Maximum jump length", "Number of paths from i to 0"],
+        "correctIndex": 0
+      }
+    },
+    {
+      "order": 4,
+      "leetcodeId": 198,
+      "title": "House Robber",
+      "titleSlug": "house-robber",
+      "difficulty": "Medium",
+      "category": "1D DP",
+      "relatedSlugs": ["house-robber-ii", "climbing-stairs"],
+      "viva": {
+        "question": "Optimal transition at index i for House Robber?",
+        "options": ["max(nums[i] + dp[i-2], dp[i-1])", "nums[i] + dp[i-1]", "min(dp[i-1], dp[i-2])", "dp[i-1] + dp[i-2]"],
+        "correctIndex": 0
+      }
+    },
+    {
+      "order": 5,
+      "leetcodeId": 213,
+      "title": "House Robber II",
+      "titleSlug": "house-robber-ii",
+      "difficulty": "Medium",
+      "category": "1D DP",
+      "relatedSlugs": ["house-robber"],
+      "viva": {
+        "question": "How is the circular adjacency constraint handled in House Robber II?",
+        "options": ["Take max of linear House Robber on [0..n-2] and [1..n-1]", "Sort the array first", "Sum only even indices", "Greedily pick largest element"],
+        "correctIndex": 0
+      }
+    },
+    {
+      "order": 6,
+      "leetcodeId": 62,
+      "title": "Unique Paths",
+      "titleSlug": "unique-paths",
+      "difficulty": "Medium",
+      "category": "Grids",
+      "relatedSlugs": ["unique-paths-ii", "minimum-path-sum", "climbing-stairs"],
+      "viva": {
+        "question": "Auxiliary space of row-optimized Unique Paths on an m x n grid?",
+        "options": ["O(n)", "O(m * n * 2)", "O(2^(m+n))", "O(m^2)"],
+        "correctIndex": 0
+      }
+    },
+    {
+      "order": 7,
+      "leetcodeId": 63,
+      "title": "Unique Paths II",
+      "titleSlug": "unique-paths-ii",
+      "difficulty": "Medium",
+      "category": "Grids",
+      "relatedSlugs": ["unique-paths", "minimum-path-sum"],
+      "viva": {
+        "question": "Value of dp[i][j] when obstacleGrid[i][j] == 1?",
+        "options": ["0", "1", "dp[i-1][j] + dp[i][j-1]", "INT_MAX"],
+        "correctIndex": 0
+      }
+    },
+    {
+      "order": 8,
+      "leetcodeId": 64,
+      "title": "Minimum Path Sum",
+      "titleSlug": "minimum-path-sum",
+      "difficulty": "Medium",
+      "category": "Grids",
+      "relatedSlugs": ["unique-paths", "triangle", "minimum-falling-path-sum"],
+      "viva": {
+        "question": "State transition for cell (i, j) in Minimum Path Sum?",
+        "options": ["grid[i][j] + min(dp[i-1][j], dp[i][j-1])", "min(grid[i-1][j], grid[i][j-1])", "grid[i][j] * dp[i-1][j-1]", "dp[i-1][j] + dp[i][j-1]"],
+        "correctIndex": 0
+      }
+    },
+    {
+      "order": 9,
+      "leetcodeId": 120,
+      "title": "Triangle",
+      "titleSlug": "triangle",
+      "difficulty": "Medium",
+      "category": "Grids",
+      "relatedSlugs": ["minimum-path-sum", "minimum-falling-path-sum"],
+      "viva": {
+        "question": "Why tabulate bottom-up from the last row in Triangle?",
+        "options": ["Every cell has two valid children below and answer lands in dp[0]", "Reduces time complexity to O(n)", "Eliminates all loops", "Sorts each row automatically"],
+        "correctIndex": 0
+      }
+    },
+    {
+      "order": 10,
+      "leetcodeId": 931,
+      "title": "Minimum Falling Path Sum",
+      "titleSlug": "minimum-falling-path-sum",
+      "difficulty": "Medium",
+      "category": "Grids",
+      "relatedSlugs": ["triangle", "minimum-path-sum", "cherry-pickup-ii"],
+      "viva": {
+        "question": "Optimal time complexity of Minimum Falling Path Sum on an n x n matrix?",
+        "options": ["O(n^2)", "O(3^n)", "O(n log n)", "O(n^3)"],
+        "correctIndex": 0
+      }
+    },
+    {
+      "order": 11,
+      "leetcodeId": 1463,
+      "title": "Cherry Pickup II",
+      "titleSlug": "cherry-pickup-ii",
+      "difficulty": "Hard",
+      "category": "3D DP",
+      "relatedSlugs": ["minimum-falling-path-sum", "unique-paths"],
+      "viva": {
+        "question": "How is the simultaneous state of both robots represented in Cherry Pickup II?",
+        "options": ["dp[row][col1][col2]", "dp[row1][row2]", "dp[col1][col2] without row", "Two independent 2D DP runs"],
+        "correctIndex": 0
+      }
+    },
+    {
+      "order": 12,
+      "leetcodeId": 416,
+      "title": "Partition Equal Subset Sum",
+      "titleSlug": "partition-equal-subset-sum",
+      "difficulty": "Medium",
+      "category": "Subsequences",
+      "relatedSlugs": ["target-sum", "coin-change", "last-stone-weight-ii"],
+      "viva": {
+        "question": "If the array's total sum is odd, what does Partition Equal Subset Sum return?",
+        "options": ["Immediately false", "Immediately true", "Run subset sum for totalSum / 2", "Sort and compare halves"],
+        "correctIndex": 0
+      }
+    },
+    {
+      "order": 13,
+      "leetcodeId": 1049,
+      "title": "Last Stone Weight II",
+      "titleSlug": "last-stone-weight-ii",
+      "difficulty": "Medium",
+      "category": "Subsequences",
+      "relatedSlugs": ["partition-equal-subset-sum", "target-sum"],
+      "viva": {
+        "question": "Last Stone Weight II reduces to which classic DP formulation?",
+        "options": ["Partition array into two subsets minimizing |S1 - S2|", "Longest Increasing Subsequence", "Matrix Chain Multiplication", "Topological Sort"],
+        "correctIndex": 0
+      }
+    },
+    {
+      "order": 14,
+      "leetcodeId": 455,
+      "title": "Assign Cookies",
+      "titleSlug": "assign-cookies",
+      "difficulty": "Easy",
+      "category": "Subsequences",
+      "relatedSlugs": ["partition-equal-subset-sum", "coin-change"],
+      "viva": {
+        "question": "Time complexity of sorting both arrays and using two pointers in Assign Cookies?",
+        "options": ["O(n log n + m log m)", "O(n * m)", "O(2^n)", "O(1)"],
+        "correctIndex": 0
+      }
+    },
+    {
+      "order": 15,
+      "leetcodeId": 322,
+      "title": "Coin Change",
+      "titleSlug": "coin-change",
+      "difficulty": "Medium",
+      "category": "Subsequences",
+      "relatedSlugs": ["coin-change-ii", "partition-equal-subset-sum", "target-sum"],
+      "viva": {
+        "question": "In unbounded Coin Change, which index do we stay at after taking coins[i]?",
+        "options": ["Same index i (1 + f(i, amount - coins[i]))", "i - 1", "i - 2", "Index 0"],
+        "correctIndex": 0
+      }
+    },
+    {
+      "order": 16,
+      "leetcodeId": 494,
+      "title": "Target Sum",
+      "titleSlug": "target-sum",
+      "difficulty": "Medium",
+      "category": "Subsequences",
+      "relatedSlugs": ["partition-equal-subset-sum", "coin-change-ii"],
+      "viva": {
+        "question": "Target Sum reduces to counting subsets with which target sum?",
+        "options": ["(totalSum - target) / 2", "totalSum * 2", "Maximum subarray sum", "Edit distance"],
+        "correctIndex": 0
+      }
+    },
+    {
+      "order": 17,
+      "leetcodeId": 518,
+      "title": "Coin Change II",
+      "titleSlug": "coin-change-ii",
+      "difficulty": "Medium",
+      "category": "Subsequences",
+      "relatedSlugs": ["coin-change", "target-sum"],
+      "viva": {
+        "question": "To count combinations (not permutations) in 1D Coin Change II, which loop goes outside?",
+        "options": ["Outer loop over coins, inner loop over amount", "Outer loop over amount, inner loop over coins", "Single loop without coins", "Descending loop over amount"],
+        "correctIndex": 0
+      }
+    },
+    {
+      "order": 18,
+      "leetcodeId": 1143,
+      "title": "Longest Common Subsequence",
+      "titleSlug": "longest-common-subsequence",
+      "difficulty": "Medium",
+      "category": "Strings",
+      "relatedSlugs": ["longest-palindromic-subsequence", "delete-operation-for-two-strings", "shortest-common-supersequence"],
+      "viva": {
+        "question": "In LCS, what is dp[i][j] when text1[i-1] != text2[j-1]?",
+        "options": ["max(dp[i-1][j], dp[i][j-1])", "dp[i-1][j-1] + 1", "dp[i-1][j] + dp[i][j-1]", "0"],
+        "correctIndex": 0
+      }
+    },
+    {
+      "order": 19,
+      "leetcodeId": 516,
+      "title": "Longest Palindromic Subsequence",
+      "titleSlug": "longest-palindromic-subsequence",
+      "difficulty": "Medium",
+      "category": "Strings",
+      "relatedSlugs": ["longest-common-subsequence", "minimum-insertion-steps-to-make-a-string-palindrome"],
+      "viva": {
+        "question": "Longest Palindromic Subsequence of string s equals?",
+        "options": ["LCS(s, reverse(s))", "EditDistance(s, s)", "s.length() / 2", "LIS(s)"],
+        "correctIndex": 0
+      }
+    },
+    {
+      "order": 20,
+      "leetcodeId": 1312,
+      "title": "Minimum Insertion Steps to Make a String Palindrome",
+      "titleSlug": "minimum-insertion-steps-to-make-a-string-palindrome",
+      "difficulty": "Hard",
+      "category": "Strings",
+      "relatedSlugs": ["longest-palindromic-subsequence", "longest-common-subsequence"],
+      "viva": {
+        "question": "Minimum insertions needed to make string s (length n) a palindrome?",
+        "options": ["n - LPS(s)", "n / 2", "2 * n - LCS", "n - 1"],
+        "correctIndex": 0
+      }
+    },
+    {
+      "order": 21,
+      "leetcodeId": 583,
+      "title": "Delete Operation for Two Strings",
+      "titleSlug": "delete-operation-for-two-strings",
+      "difficulty": "Medium",
+      "category": "Strings",
+      "relatedSlugs": ["longest-common-subsequence", "edit-distance"],
+      "viva": {
+        "question": "Minimum deletions to make two strings (lengths n and m) identical?",
+        "options": ["(n - LCS) + (m - LCS)", "abs(n - m)", "n * m - LCS", "max(n, m) - LCS"],
+        "correctIndex": 0
+      }
+    },
+    {
+      "order": 22,
+      "leetcodeId": 1092,
+      "title": "Shortest Common Supersequence",
+      "titleSlug": "shortest-common-supersequence",
+      "difficulty": "Hard",
+      "category": "Strings",
+      "relatedSlugs": ["longest-common-subsequence", "delete-operation-for-two-strings"],
+      "viva": {
+        "question": "Length of the Shortest Common Supersequence of strings of length n and m?",
+        "options": ["n + m - LCS(s1, s2)", "n + m + LCS(s1, s2)", "max(n, m)", "n * m / LCS"],
+        "correctIndex": 0
+      }
+    },
+    {
+      "order": 23,
+      "leetcodeId": 115,
+      "title": "Distinct Subsequences",
+      "titleSlug": "distinct-subsequences",
+      "difficulty": "Hard",
+      "category": "Strings",
+      "relatedSlugs": ["longest-common-subsequence", "edit-distance"],
+      "viva": {
+        "question": "Transition in Distinct Subsequences when s[i-1] == t[j-1]?",
+        "options": ["dp[i-1][j-1] + dp[i-1][j]", "max(dp[i-1][j], dp[i][j-1])", "dp[i-1][j-1] * 2", "1 + dp[i-1][j-1]"],
+        "correctIndex": 0
+      }
+    },
+    {
+      "order": 24,
+      "leetcodeId": 72,
+      "title": "Edit Distance",
+      "titleSlug": "edit-distance",
+      "difficulty": "Medium",
+      "category": "Strings",
+      "relatedSlugs": ["delete-operation-for-two-strings", "wildcard-matching", "longest-common-subsequence"],
+      "viva": {
+        "question": "In Edit Distance mismatch, what do dp[i][j-1], dp[i-1][j], and dp[i-1][j-1] correspond to?",
+        "options": ["Insert, Delete, and Replace", "Swap, Reverse, and Cut", "Prefix, Suffix, and Substring", "Insert and Delete only"],
+        "correctIndex": 0
+      }
+    },
+    {
+      "order": 25,
+      "leetcodeId": 44,
+      "title": "Wildcard Matching",
+      "titleSlug": "wildcard-matching",
+      "difficulty": "Hard",
+      "category": "Strings",
+      "relatedSlugs": ["edit-distance", "distinct-subsequences"],
+      "viva": {
+        "question": "Transition in Wildcard Matching when pattern character is '*'?",
+        "options": ["dp[i][j-1] || dp[i-1][j]", "dp[i-1][j-1] only", "Always true", "Always false"],
+        "correctIndex": 0
+      }
+    },
+    {
+      "order": 26,
+      "leetcodeId": 121,
+      "title": "Best Time to Buy and Sell Stock",
+      "titleSlug": "best-time-to-buy-and-sell-stock",
+      "difficulty": "Easy",
+      "category": "Stocks",
+      "relatedSlugs": ["best-time-to-buy-and-sell-stock-ii", "best-time-to-buy-and-sell-stock-iii"],
+      "viva": {
+        "question": "What is tracked on day i to compute single-transaction max profit in O(n)?",
+        "options": ["Minimum price seen so far", "Future average price", "2D DP table O(n^2)", "Binary search index"],
+        "correctIndex": 0
+      }
+    },
+    {
+      "order": 27,
+      "leetcodeId": 122,
+      "title": "Best Time to Buy and Sell Stock II",
+      "titleSlug": "best-time-to-buy-and-sell-stock-ii",
+      "difficulty": "Medium",
+      "category": "Stocks",
+      "relatedSlugs": ["best-time-to-buy-and-sell-stock", "best-time-to-buy-and-sell-stock-with-cooldown", "best-time-to-buy-and-sell-stock-with-transaction-fee"],
+      "viva": {
+        "question": "In Stock II DP state dp[ind][buy], how many states does 'buy' take?",
+        "options": ["2 states (0 = holding, 1 = can buy)", "n states", "prices[i] states", "Unbounded"],
+        "correctIndex": 0
+      }
+    },
+    {
+      "order": 28,
+      "leetcodeId": 123,
+      "title": "Best Time to Buy and Sell Stock III",
+      "titleSlug": "best-time-to-buy-and-sell-stock-iii",
+      "difficulty": "Hard",
+      "category": "Stocks",
+      "relatedSlugs": ["best-time-to-buy-and-sell-stock-ii", "best-time-to-buy-and-sell-stock-iv"],
+      "viva": {
+        "question": "Which third state dimension enforces at most 2 transactions in Stock III?",
+        "options": ["cap (remaining transactions: 0..2), decremented on sell", "Index of previous buy day", "Calendar month", "Total shares owned"],
+        "correctIndex": 0
+      }
+    },
+    {
+      "order": 29,
+      "leetcodeId": 188,
+      "title": "Best Time to Buy and Sell Stock IV",
+      "titleSlug": "best-time-to-buy-and-sell-stock-iv",
+      "difficulty": "Hard",
+      "category": "Stocks",
+      "relatedSlugs": ["best-time-to-buy-and-sell-stock-iii", "best-time-to-buy-and-sell-stock-ii"],
+      "viva": {
+        "question": "Time complexity of Stock IV with n days and at most k transactions?",
+        "options": ["O(n * k)", "O(2^n)", "O(n^3)", "O(k log n)"],
+        "correctIndex": 0
+      }
+    },
+    {
+      "order": 30,
+      "leetcodeId": 309,
+      "title": "Best Time to Buy and Sell Stock with Cooldown",
+      "titleSlug": "best-time-to-buy-and-sell-stock-with-cooldown",
+      "difficulty": "Medium",
+      "category": "Stocks",
+      "relatedSlugs": ["best-time-to-buy-and-sell-stock-ii", "best-time-to-buy-and-sell-stock-with-transaction-fee"],
+      "viva": {
+        "question": "Which day index do you transition to immediately after selling on day ind with cooldown?",
+        "options": ["ind + 2", "ind + 1", "ind + 3", "0"],
+        "correctIndex": 0
+      }
+    },
+    {
+      "order": 31,
+      "leetcodeId": 714,
+      "title": "Best Time to Buy and Sell Stock with Transaction Fee",
+      "titleSlug": "best-time-to-buy-and-sell-stock-with-transaction-fee",
+      "difficulty": "Medium",
+      "category": "Stocks",
+      "relatedSlugs": ["best-time-to-buy-and-sell-stock-ii", "best-time-to-buy-and-sell-stock-with-cooldown"],
+      "viva": {
+        "question": "How is the transaction fee deducted in Stock with Transaction Fee?",
+        "options": ["Once per completed trade (either on buy or on sell)", "On both buy and sell", "Every day while holding", "Only on the final day"],
+        "correctIndex": 0
+      }
+    },
+    {
+      "order": 32,
+      "leetcodeId": 300,
+      "title": "Longest Increasing Subsequence",
+      "titleSlug": "longest-increasing-subsequence",
+      "difficulty": "Medium",
+      "category": "LIS",
+      "relatedSlugs": ["largest-divisible-subset", "longest-string-chain", "number-of-longest-increasing-subsequence"],
+      "viva": {
+        "question": "Best time complexity to find LIS length using binary search (patience sorting)?",
+        "options": ["O(n log n)", "O(n^2)", "O(2^n)", "O(n)"],
+        "correctIndex": 0
+      }
+    },
+    {
+      "order": 33,
+      "leetcodeId": 368,
+      "title": "Largest Divisible Subset",
+      "titleSlug": "largest-divisible-subset",
+      "difficulty": "Medium",
+      "category": "LIS",
+      "relatedSlugs": ["longest-increasing-subsequence", "longest-string-chain"],
+      "viva": {
+        "question": "Required preprocessing step to turn Largest Divisible Subset into LIS?",
+        "options": ["Sort the array in ascending order", "Reverse the array", "Filter prime numbers only", "Compute prefix sums"],
+        "correctIndex": 0
+      }
+    },
+    {
+      "order": 34,
+      "leetcodeId": 1048,
+      "title": "Longest String Chain",
+      "titleSlug": "longest-string-chain",
+      "difficulty": "Medium",
+      "category": "LIS",
+      "relatedSlugs": ["longest-increasing-subsequence", "largest-divisible-subset"],
+      "viva": {
+        "question": "How are words sorted before running DP in Longest String Chain?",
+        "options": ["By ascending word length", "Reverse lexicographical order", "By last character", "No sorting needed"],
+        "correctIndex": 0
+      }
+    },
+    {
+      "order": 35,
+      "leetcodeId": 673,
+      "title": "Number of Longest Increasing Subsequence",
+      "titleSlug": "number-of-longest-increasing-subsequence",
+      "difficulty": "Medium",
+      "category": "LIS",
+      "relatedSlugs": ["longest-increasing-subsequence"],
+      "viva": {
+        "question": "Alongside length[i], what auxiliary array is maintained in Number of LIS?",
+        "options": ["count[i] storing number of LIS ending at index i", "prefixSum[i]", "visited[i] boolean array", "parent[i] single index"],
+        "correctIndex": 0
+      }
+    },
+    {
+      "order": 36,
+      "leetcodeId": 1547,
+      "title": "Minimum Cost to Cut a Stick",
+      "titleSlug": "minimum-cost-to-cut-a-stick",
+      "difficulty": "Hard",
+      "category": "Partition DP",
+      "relatedSlugs": ["burst-balloons", "palindrome-partitioning-ii"],
+      "viva": {
+        "question": "Why must cuts[] have 0 and n inserted and be sorted before Partition DP?",
+        "options": ["So left and right subproblems become independent", "To make greedy selection work", "To reduce complexity to O(n)", "To cut at the midpoint"],
+        "correctIndex": 0
+      }
+    },
+    {
+      "order": 37,
+      "leetcodeId": 312,
+      "title": "Burst Balloons",
+      "titleSlug": "burst-balloons",
+      "difficulty": "Hard",
+      "category": "Partition DP",
+      "relatedSlugs": ["minimum-cost-to-cut-a-stick", "palindrome-partitioning-ii"],
+      "viva": {
+        "question": "In Burst Balloons on range [i..j], what does index k represent?",
+        "options": ["The LAST balloon burst in range [i..j]", "The FIRST balloon burst in range [i..j]", "The smallest value balloon", "Always the left boundary"],
+        "correctIndex": 0
+      }
+    },
+    {
+      "order": 38,
+      "leetcodeId": 132,
+      "title": "Palindrome Partitioning II",
+      "titleSlug": "palindrome-partitioning-ii",
+      "difficulty": "Hard",
+      "category": "Partition DP",
+      "relatedSlugs": ["partition-array-for-maximum-sum", "longest-palindromic-subsequence"],
+      "viva": {
+        "question": "How does front-partitioning compute min cuts from index i in Palindrome Partitioning II?",
+        "options": ["Take min of 1 + dp[j+1] over all palindromic substrings s[i..j]", "Sort characters first", "Only split even-length substrings", "Greedily take shortest palindrome"],
+        "correctIndex": 0
+      }
+    },
+    {
+      "order": 39,
+      "leetcodeId": 1043,
+      "title": "Partition Array for Maximum Sum",
+      "titleSlug": "partition-array-for-maximum-sum",
+      "difficulty": "Medium",
+      "category": "Partition DP",
+      "relatedSlugs": ["palindrome-partitioning-ii", "house-robber"],
+      "viva": {
+        "question": "Time complexity of Partition Array for Maximum Sum with max subarray size k?",
+        "options": ["O(n * k)", "O(2^n)", "O(n^3)", "O(k^n)"],
+        "correctIndex": 0
+      }
+    },
+    {
+      "order": 40,
+      "leetcodeId": 85,
+      "title": "Maximal Rectangle",
+      "titleSlug": "maximal-rectangle",
+      "difficulty": "Hard",
+      "category": "Squares",
+      "relatedSlugs": ["count-square-submatrices-with-all-ones", "maximal-square"],
+      "viva": {
+        "question": "Which algorithm is applied row-by-row on accumulated heights in Maximal Rectangle?",
+        "options": ["Largest Rectangle in Histogram (Monotonic Stack)", "Dijkstra's Algorithm", "Floyd-Warshall", "KMP Matching"],
+        "correctIndex": 0
+      }
+    },
+    {
+      "order": 41,
+      "leetcodeId": 221,
+      "title": "Maximal Square",
+      "titleSlug": "maximal-square",
+      "difficulty": "Medium",
+      "category": "Squares",
+      "relatedSlugs": ["count-square-submatrices-with-all-ones", "maximal-rectangle"],
+      "viva": {
+        "question": "Transition for largest square side dp[i][j] when matrix[i][j] == '1'?",
+        "options": ["1 + min(dp[i-1][j], dp[i][j-1], dp[i-1][j-1])", "1 + max(dp[i-1][j], dp[i][j-1])", "dp[i-1][j-1] * 2", "dp[i-1][j] + dp[i][j-1]"],
+        "correctIndex": 0
+      }
+    },
+    {
+      "order": 42,
+      "leetcodeId": 1277,
+      "title": "Count Square Submatrices with All Ones",
+      "titleSlug": "count-square-submatrices-with-all-ones",
+      "difficulty": "Medium",
+      "category": "Squares",
+      "relatedSlugs": ["maximal-square", "maximal-rectangle"],
+      "viva": {
+        "question": "How is the total square count obtained after filling the dp table?",
+        "options": ["Sum of all dp[i][j] cells", "Only bottom-right cell dp[n-1][m-1]", "Maximum cell value max(dp[i][j])", "Sum of first row"],
+        "correctIndex": 0
+      }
+    }
+  ]
+}

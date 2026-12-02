@@ -1,0 +1,164 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>GameLock</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-brand">
+      <img src="assets/logo.png" alt="GameLock" class="brand-logo" />
+      <span class="brand-name">GameLock</span>
+    </div>
+
+    <nav class="segmented-nav">
+      <button class="seg-btn active" data-tab="dashboard">Lock</button>
+      <button class="seg-btn" data-tab="arena">
+        Practice
+        <span id="nav-progress-badge" class="seg-count">0/5</span>
+      </button>
+      <button class="seg-btn" data-tab="accounts">Account</button>
+    </nav>
+
+    <div class="topbar-status">
+      <span id="top-status-dot" class="dot dot-locked"></span>
+      <span id="top-status-text">Locked</span>
+      <span class="sep">·</span>
+      <span id="ist-clock" class="mono">--:--</span>
+    </div>
+  </header>
+
+  <div id="toast" class="toast hidden"></div>
+
+  <main class="viewport">
+    <section id="tab-dashboard" class="view active">
+      <div class="container">
+        <div class="hero-row">
+          <div>
+            <h1 id="status-headline" class="hero-title">Locked</h1>
+            <p id="status-subline" class="hero-sub">5 problems remaining</p>
+          </div>
+          <div class="hero-actions">
+            <button id="btn-hero-primary" class="btn-primary">Enable Lock</button>
+          </div>
+        </div>
+
+        <div class="section-block">
+          <div class="section-head">
+            <span class="section-label">Today</span>
+            <div class="section-tools">
+              <span id="stat-today-solved" class="muted-meta">0 of 5</span>
+              <button id="btn-sync-top" class="icon-btn" title="Refresh">
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"/><path d="M16 16h5v5"/></svg>
+              </button>
+            </div>
+          </div>
+          <div id="dashboard-queue-list" class="list-card"></div>
+        </div>
+
+        <div class="section-block">
+          <div class="section-head">
+            <span class="section-label">Games</span>
+            <div class="section-tools">
+              <button id="btn-add-valorant" class="link-btn">+ Valorant</button>
+              <button id="btn-pick-exe" class="link-btn">+ Exe</button>
+              <button id="btn-pick-folder" class="link-btn">+ Folder</button>
+            </div>
+          </div>
+          <div id="locked-games-list" class="list-card">
+            <div class="empty-row">No games selected</div>
+          </div>
+        </div>
+
+        <div class="account-strip">
+          <div class="account-left">
+            <span class="section-label">LeetCode</span>
+            <span id="stat-dp-solved" class="muted-meta"></span>
+          </div>
+          <div class="account-right">
+            <input id="input-lc-username" type="text" placeholder="username" spellcheck="false" />
+            <button id="btn-save-username" class="btn-subtle">Save</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="tab-arena" class="view">
+      <div class="arena-shell">
+        <aside class="arena-sidebar">
+          <div class="sidebar-head">
+            <span>Problems</span>
+            <button id="btn-rebuild-queue" class="icon-btn" title="Sync">
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"/><path d="M16 16h5v5"/></svg>
+            </button>
+          </div>
+          <div id="arena-problem-list" class="sidebar-list"></div>
+        </aside>
+
+        <div class="arena-main">
+          <div class="arena-bar">
+            <div class="arena-title-wrap">
+              <span id="hud-problem-title" class="arena-title">Select a problem</span>
+              <span id="hud-rev-pill" class="pill pill-amber hidden">Revision · Reset starter code</span>
+            </div>
+
+            <div class="arena-controls">
+              <div class="telemetry-group">
+                <span id="pill-keys" class="t-item">0/65 keys</span>
+                <span class="sep">·</span>
+                <span id="pill-time" class="t-item">0:00 / 1:30</span>
+              </div>
+              <button id="btn-verify-solve" class="btn-primary btn-sm" disabled>Verify</button>
+            </div>
+          </div>
+
+          <div class="webview-wrap">
+            <webview
+              id="arena-webview"
+              partition="persist:irongate_arena"
+              src="https://leetcode.com/problemset/"
+              allowpopups="false"
+            ></webview>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="tab-accounts" class="view">
+      <div class="arena-bar account-bar">
+        <div class="segmented-sub">
+          <button id="btn-open-lc-login" class="sub-btn active">LeetCode</button>
+          <button id="btn-open-striver" class="sub-btn">Striver Sheet</button>
+        </div>
+        <div class="arena-controls">
+          <span id="login-sync-status" class="muted-meta"></span>
+          <button id="btn-sync-accounts" class="btn-primary btn-sm">Sync Progress</button>
+        </div>
+      </div>
+      <div class="webview-wrap">
+        <webview
+          id="accounts-webview"
+          partition="persist:irongate_arena"
+          src="https://leetcode.com/accounts/login/"
+        ></webview>
+      </div>
+    </section>
+  </main>
+
+  <div id="viva-modal" class="modal-overlay hidden">
+    <div class="modal-box">
+      <div class="modal-eyebrow">Quick Check</div>
+      <h3 id="viva-question-text" class="modal-question"></h3>
+      <div id="viva-options" class="modal-options"></div>
+      <div class="modal-foot">
+        <span id="viva-feedback" class="modal-feedback"></span>
+        <button id="btn-close-viva" class="btn-subtle">Cancel</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="renderer.js"></script>
+</body>
+</html>
