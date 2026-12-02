@@ -2,8 +2,39 @@ let currentStatus = null;
 let dailyQueue = [];
 let activeProblem = null;
 let arenaInitializedProblem = false;
-const telemetryBySlug = {};
+const telemetryBySlug = loadSavedTelemetry();
 let vivaCooldownUntilMs = 0;
+
+function loadSavedTelemetry() {
+  try {
+    const raw = localStorage.getItem('gamelock_telemetry_v2');
+    if (!raw) return {};
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed.items === 'object' ? parsed.items : {};
+  } catch {
+    return {};
+  }
+}
+
+function persistTelemetry() {
+  try {
+    const dayKey = (currentStatus && currentStatus.gamingDayKey) || '';
+    localStorage.setItem('gamelock_telemetry_v2', JSON.stringify({ dayKey, items: telemetryBySlug }));
+  } catch {}
+}
+
+function resetStaleDayTelemetryIfNeeded(dayKey) {
+  if (!dayKey) return;
+  try {
+    const raw = localStorage.getItem('gamelock_telemetry_v2');
+    if (!raw) return;
+    const parsed = JSON.parse(raw);
+    if (parsed && parsed.dayKey && parsed.dayKey !== dayKey) {
+      Object.keys(telemetryBySlug).forEach(k => delete telemetryBySlug[k]);
+      persistTelemetry();
+    }
+  } catch {}
+}
 
 function showToast(msg, isError = false) {
   const el = document.getElementById('toast');
@@ -70,6 +101,7 @@ async function initArenaWebview() {
           seconds: Math.max(prev.seconds, data.activeCodingSeconds || 0),
           pastes: Math.max(prev.pastes, data.blockedPasteCount || 0)
         };
+        persistTelemetry();
         renderHudTelemetry();
       }
     } else if (event.channel === 'arena-paste-blocked') {
@@ -205,6 +237,7 @@ async function refreshStatus() {
   }
 
   currentStatus = st;
+  resetStaleDayTelemetryIfNeeded(st.gamingDayKey);
   document.getElementById('ist-clock').textContent = st.istNowIso !== 'UNVERIFIED'
     ? st.istNowIso.slice(11, 16)
     : '--:--';

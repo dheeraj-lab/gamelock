@@ -360,9 +360,14 @@ ipcMain.handle('leetcode:sync-and-build-queue', async () => {
   const svcStatus = await callLockService('/api/status');
 
   let effectiveUsername = svcStatus.leetCodeUsername || '';
-  if (lcInfo.isSignedIn && lcInfo.username && !effectiveUsername) {
-    await callLockService('/api/configure', 'POST', { leetCodeUsername: lcInfo.username });
-    effectiveUsername = lcInfo.username;
+  if (lcInfo.isSignedIn && lcInfo.username) {
+    const cfgRes = await callLockService('/api/configure', 'POST', {
+      leetCodeUsername: lcInfo.username,
+      verifiedByArenaLogin: true
+    });
+    if (cfgRes && cfgRes.ok) {
+      effectiveUsername = lcInfo.username;
+    }
   }
 
   const vaultSolvedDates = svcStatus.solvedSlugDates || {};

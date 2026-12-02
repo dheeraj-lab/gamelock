@@ -55,6 +55,7 @@ namespace IronGateLock
     {
         public bool StrictLockActive { get; set; }
         public string LeetCodeUsername { get; set; }
+        public bool IsUsernameVerifiedByLogin { get; set; }
         public string CloudJudgeUrl { get; set; }
         public string CloudSharedSecret { get; set; }
         public List<LockedGameEntry> LockedGames { get; set; }
@@ -72,6 +73,7 @@ namespace IronGateLock
         {
             StrictLockActive = false;
             LeetCodeUsername = "";
+            IsUsernameVerifiedByLogin = false;
             CloudJudgeUrl = "";
             CloudSharedSecret = "";
             LockedGames = new List<LockedGameEntry>();
@@ -1353,12 +1355,34 @@ namespace IronGateLock
                 if (req.ContainsKey("leetCodeUsername") && req["leetCodeUsername"] != null)
                 {
                     string newUser = req["leetCodeUsername"].ToString().Trim();
-                    if (_state.StrictLockActive && !string.IsNullOrEmpty(_state.LeetCodeUsername) &&
-                        !string.Equals(_state.LeetCodeUsername, newUser, StringComparison.OrdinalIgnoreCase))
+                    bool verifiedByLogin = req.ContainsKey("verifiedByArenaLogin") && Convert.ToBoolean(req["verifiedByArenaLogin"]);
+
+                    if (!string.IsNullOrEmpty(newUser))
                     {
-                        return ErrorObj("Account cannot be changed while lock is active.");
+                        if (_state.StrictLockActive && !string.IsNullOrEmpty(_state.LeetCodeUsername) &&
+                            !string.Equals(_state.LeetCodeUsername, newUser, StringComparison.OrdinalIgnoreCase))
+                        {
+                            // Allow one-time correction ONLY if previous value was an unverified manual entry
+                            // and the new username comes from an authenticated LeetCode login inside the Arena
+                            if (!_state.IsUsernameVerifiedByLogin && verifiedByLogin)
+                            {
+                                _state.LeetCodeUsername = newUser;
+                                _state.IsUsernameVerifiedByLogin = true;
+                            }
+                            else
+                            {
+                                return ErrorObj("Account cannot be changed while lock is active.");
+                            }
+                        }
+                        else
+                        {
+                            _state.LeetCodeUsername = newUser;
+                            if (verifiedByLogin)
+                            {
+                                _state.IsUsernameVerifiedByLogin = true;
+                            }
+                        }
                     }
-                    _state.LeetCodeUsername = newUser;
                 }
 
                 if (req.ContainsKey("cloudJudgeUrl") && req["cloudJudgeUrl"] != null && !_state.StrictLockActive)
