@@ -19,6 +19,7 @@
         Practice
         <span id="nav-progress-badge" class="seg-count">0/5</span>
       </button>
+      <button class="seg-btn" data-tab="settings">Settings</button>
       <button class="seg-btn" data-tab="accounts">Account</button>
     </nav>
 
@@ -72,6 +73,24 @@
           </div>
         </div>
 
+        <div class="section-block">
+          <div class="section-head">
+            <span class="section-label">Free Days</span>
+            <span id="customize-hint" class="muted-meta">Unlock to customize</span>
+          </div>
+          <div class="days-card">
+            <div id="free-days-picker" class="days-picker">
+              <button class="day-chip" data-day="Sunday">Sun</button>
+              <button class="day-chip" data-day="Monday">Mon</button>
+              <button class="day-chip" data-day="Tuesday">Tue</button>
+              <button class="day-chip" data-day="Wednesday">Wed</button>
+              <button class="day-chip" data-day="Thursday">Thu</button>
+              <button class="day-chip" data-day="Friday">Fri</button>
+              <button class="day-chip" data-day="Saturday">Sat</button>
+            </div>
+          </div>
+        </div>
+
         <div class="account-strip">
           <div class="account-left">
             <span class="section-label">LeetCode</span>
@@ -100,11 +119,17 @@
         <div class="arena-main">
           <div class="arena-bar">
             <div class="arena-title-wrap">
+              <div class="segmented-sub">
+                <button id="btn-arena-code" class="sub-btn active">Code</button>
+                <button id="btn-arena-video" class="sub-btn">Video</button>
+              </div>
               <span id="hud-problem-title" class="arena-title">Select a problem</span>
               <span id="hud-rev-pill" class="pill pill-amber hidden">Revision</span>
             </div>
 
             <div class="arena-controls">
+              <span id="video-status-pill" class="pill pill-amber">Video 0:00 / 5:00</span>
+              <span class="sep">·</span>
               <span id="auto-sync-label" class="muted-meta">Auto-verifies on Submit</span>
               <span class="sep">·</span>
               <span id="arena-solved-pill" class="muted-meta">0 of 5</span>
@@ -118,6 +143,138 @@
               src="https://leetcode.com/problemset/"
               allowpopups="false"
             ></webview>
+            <webview
+              id="video-webview"
+              class="hidden"
+              partition="persist:irongate_arena"
+              src="about:blank"
+              allowpopups="false"
+            ></webview>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="tab-settings" class="view">
+      <div class="container">
+        <div class="hero-row">
+          <div>
+            <h1 class="hero-title">Settings</h1>
+            <p id="settings-lock-banner" class="hero-sub">Unlock GameLock to edit rules</p>
+          </div>
+          <div class="hero-actions">
+            <button id="btn-save-settings" class="btn-primary">Save Settings</button>
+          </div>
+        </div>
+
+        <div class="section-block">
+          <div class="section-head">
+            <span class="section-label">Daily DSA Rules</span>
+          </div>
+          <div class="settings-card">
+            <div class="setting-row">
+              <div>
+                <div class="setting-title">Daily Problems</div>
+                <div class="setting-desc">How many DSA problems to solve to unlock</div>
+              </div>
+              <select id="set-daily-target" class="select-input">
+                <option value="1">1 problem</option>
+                <option value="2">2 problems</option>
+                <option value="3">3 problems</option>
+                <option value="4">4 problems</option>
+                <option value="5">5 problems</option>
+                <option value="6">6 problems</option>
+                <option value="8">8 problems</option>
+                <option value="10">10 problems</option>
+              </select>
+            </div>
+
+            <div class="setting-row">
+              <div>
+                <div class="setting-title">Problem Selection</div>
+                <div class="setting-desc">Mixed across all selected topics or sequential order</div>
+              </div>
+              <select id="set-mix-mode" class="select-input">
+                <option value="mixed">Mixed DSA (Diverse Topics)</option>
+                <option value="sequential">Sequential Order</option>
+              </select>
+            </div>
+
+            <div class="setting-row">
+              <div>
+                <div class="setting-title">Unlock Duration</div>
+                <div class="setting-desc">How long games stay unlocked after solving</div>
+              </div>
+              <select id="set-unlock-hours" class="select-input">
+                <option value="0">Until 5:00 AM IST (Default)</option>
+                <option value="12">12 Hours</option>
+                <option value="24">24 Hours</option>
+              </select>
+            </div>
+          </div>
+        </div>
+
+        <div class="section-block">
+          <div class="section-head">
+            <span class="section-label">Learning &amp; Anti-Cheat</span>
+          </div>
+          <div class="settings-card">
+            <div class="setting-row">
+              <div>
+                <div class="setting-title">Mandatory Explanation Video</div>
+                <div class="setting-desc">Watch explanation video before problem counts as verified</div>
+              </div>
+              <label class="switch">
+                <input id="set-require-video" type="checkbox" checked />
+                <span class="slider"></span>
+              </label>
+            </div>
+
+            <div class="setting-row">
+              <div>
+                <div class="setting-title">Minimum Video Watch Time</div>
+                <div class="setting-desc">Actual playback time required (skipping forward is ignored)</div>
+              </div>
+              <select id="set-video-seconds" class="select-input">
+                <option value="180">3 minutes</option>
+                <option value="300">5 minutes</option>
+                <option value="480">8 minutes</option>
+                <option value="600">10 minutes</option>
+              </select>
+            </div>
+
+            <div class="setting-row">
+              <div>
+                <div class="setting-title">Copy-Paste Policy</div>
+                <div class="setting-desc">In-App Only allows copying inside GameLock, blocks ChatGPT/external paste</div>
+              </div>
+              <select id="set-paste-mode" class="select-input">
+                <option value="internal_only">In-App Only (Block External)</option>
+                <option value="block_all">Block All Paste</option>
+                <option value="allow_all">Allow All Paste</option>
+              </select>
+            </div>
+
+            <div class="setting-row">
+              <div>
+                <div class="setting-title">Hide LeetCode Solutions &amp; Editorial</div>
+                <div class="setting-desc">Block Solutions/Discuss tabs inside Practice</div>
+              </div>
+              <label class="switch">
+                <input id="set-block-solutions" type="checkbox" checked />
+                <span class="slider"></span>
+              </label>
+            </div>
+          </div>
+        </div>
+
+        <div class="section-block">
+          <div class="section-head">
+            <span class="section-label">DSA Topics</span>
+            <span id="topics-count-hint" class="muted-meta">All Topics</span>
+          </div>
+          <div class="days-card">
+            <div id="topics-picker" class="days-picker"></div>
           </div>
         </div>
       </div>

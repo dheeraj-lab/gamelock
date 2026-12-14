@@ -175,18 +175,10 @@ namespace GameLockPrompt
                         if (st != null)
                         {
                             int solved = st.ContainsKey("solvedTodayCount") ? Convert.ToInt32(st["solvedTodayCount"]) : 0;
-                            bool curfew = st.ContainsKey("isAfterCutoffCurfew") && Convert.ToBoolean(st["isAfterCutoffCurfew"]);
                             int remaining = Math.Max(0, 5 - solved);
 
-                            if (curfew)
-                            {
-                                subText = "After 1:30 AM curfew · Solve 5 problems after 5:00 AM";
-                            }
-                            else
-                            {
-                                subText = string.Format("Solve {0} more problem{1} to unlock (or wait for Saturday)",
-                                    remaining, remaining == 1 ? "" : "s");
-                            }
+                            subText = string.Format("Solve {0} more problem{1} to unlock (or wait for Saturday)",
+                                remaining, remaining == 1 ? "" : "s");
 
                             if (st.ContainsKey("uiExecutablePath") && st["uiExecutablePath"] != null)
                             {

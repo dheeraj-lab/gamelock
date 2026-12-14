@@ -193,13 +193,14 @@ async function main() {
     assert.strictEqual(sync5.solvedTodayCount, 5, 'Should auto-verify all 5/5 problems');
     console.log('  PASS: Auto-sync verified all 5/5 Accepted LeetCode submissions!');
 
-    console.log('\n=== [5/5] Verifying 1:30 AM Cutoff -> INGAME Match Grace -> MENUS Auto-Lock! ===');
+    console.log('\n=== [5/5] Verifying Cutoff -> Open Game Never Locks -> Locks Only After Game Exits! ===');
     currentMockLoopState = 'INGAME';
     await api('/api/dev-set-unlock-seconds', 'POST', { seconds: 3 });
     await sleep(1000);
 
     const stUnlocked = await api('/api/status');
-    assert.strictEqual(stUnlocked.mode, 'UNLOCKED_CODING_UNTIL_0130');
+    assert.strictEqual(stUnlocked.mode, 'UNLOCKED_CODING_UNTIL_0500');
+    assert.ok(stUnlocked.serverNowUnixUtc > 0, 'serverNowUnixUtc must be reported');
 
     dummyProc = spawn(dummyExe, [], { stdio: 'ignore' });
     assert.ok(dummyProc.pid > 0);
@@ -208,15 +209,29 @@ async function main() {
     const stGrace = await api('/api/status');
     assert.strictEqual(stGrace.mode, 'GRACE_WAITING_MATCH_END');
     assert.strictEqual(dummyProc.exitCode, null);
-    console.log('  PASS: Running match was NOT killed at 1:30 AM while INGAME!');
 
     currentMockLoopState = 'MENUS';
     await sleep(1800);
 
-    const stAfterMatch = await api('/api/status');
-    assert.ok(stAfterMatch.mode.startsWith('LOCKED'));
-    assert.notStrictEqual(dummyProc.exitCode, null);
-    console.log('  PASS: Game automatically closed & re-locked once match returned to MENUS!');
+    const stStillOpen = await api('/api/status');
+    assert.strictEqual(stStillOpen.mode, 'GRACE_WAITING_MATCH_END', 'Must NOT lock even in MENUS while game is still open!');
+    assert.strictEqual(dummyProc.exitCode, null, 'Already-open game must never be auto-closed!');
+    console.log('  PASS: Open game stayed unlocked and running even in MENUS after cutoff!');
+
+    dummyProc.kill();
+    await sleep(1500);
+
+    const stAfterExit = await api('/api/status');
+    assert.strictEqual(stAfterExit.mode, 'LOCKED', 'Must lock once open game exits!');
+
+    let relaunchBlocked = false;
+    try {
+      execFileSync(dummyExe, [], { timeout: 1500 });
+    } catch {
+      relaunchBlocked = true;
+    }
+    assert.strictEqual(relaunchBlocked, true, 'New launches must be blocked once game exited and lock engaged!');
+    console.log('  PASS: Locked only after open game exited, and blocked new launches!');
 
     await api('/api/dev-reset', 'POST', {});
     await sleep(500);

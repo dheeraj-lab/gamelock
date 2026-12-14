@@ -37,7 +37,7 @@ $promptArgs = @("/nologo","/optimize+","/target:winexe","/platform:x64","/win32i
 if ($LASTEXITCODE -ne 0) { throw "Failed to compile GameLockPrompt.cs" }
 
 Write-Host "[2/4] Preparing dist\GameLock bundle..." -ForegroundColor Cyan
-$AppFiles = @("package.json", "main.js", "preload.js", "arena-preload.js", "curriculum-engine.js", "index.html", "styles.css", "renderer.js")
+$AppFiles = @("package.json", "main.js", "preload.js", "arena-preload.js", "video-preload.js", "curriculum-engine.js", "index.html", "styles.css", "renderer.js")
 $ResAppDir  = Join-Path $OutDir "resources\app"
 $ResDataDir = Join-Path $OutDir "resources\data"
 
@@ -48,6 +48,8 @@ if ($stillRunning.Count -gt 0 -and (Test-Path (Join-Path $OutDir "GameLock.exe")
     foreach ($f in $AppFiles) { Copy-Item -Force (Join-Path $AppSrc $f) (Join-Path $ResAppDir $f) }
     Copy-Item -Recurse -Force (Join-Path $AppSrc "assets") (Join-Path $ResAppDir "assets")
     Copy-Item -Force (Join-Path $Root "data\striver_dp_curriculum.json") (Join-Path $ResDataDir "striver_dp_curriculum.json")
+Copy-Item -Force (Join-Path $Root "data\dsa_curriculum.json") (Join-Path $ResDataDir "dsa_curriculum.json")
+    Copy-Item -Force (Join-Path $Root "data\dsa_curriculum.json") (Join-Path $ResDataDir "dsa_curriculum.json")
     Copy-Item -Force $CoreExe (Join-Path $OutDir "resources\GameLockCoreSvc.exe")
     Copy-Item -Force $WatchdogExe (Join-Path $OutDir "resources\GameLockWatchdogSvc.exe")
     Copy-Item -Force $PromptExe (Join-Path $OutDir "resources\GameLockPrompt.exe")
@@ -66,6 +68,7 @@ New-Item -ItemType Directory -Force -Path $ResDataDir | Out-Null
 foreach ($f in $AppFiles) { Copy-Item -Force (Join-Path $AppSrc $f) (Join-Path $ResAppDir $f) }
 Copy-Item -Recurse -Force (Join-Path $AppSrc "assets") (Join-Path $ResAppDir "assets")
 Copy-Item -Force (Join-Path $Root "data\striver_dp_curriculum.json") (Join-Path $ResDataDir "striver_dp_curriculum.json")
+Copy-Item -Force (Join-Path $Root "data\dsa_curriculum.json") (Join-Path $ResDataDir "dsa_curriculum.json")
 Copy-Item -Force $CoreExe (Join-Path $OutDir "resources\GameLockCoreSvc.exe")
 Copy-Item -Force $WatchdogExe (Join-Path $OutDir "resources\GameLockWatchdogSvc.exe")
 Copy-Item -Force $PromptExe (Join-Path $OutDir "resources\GameLockPrompt.exe")

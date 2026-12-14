@@ -1,10 +1,10 @@
-const { app, BrowserWindow, ipcMain, dialog, session, Tray, Menu, nativeImage } = require('electron');
+const { app, BrowserWindow, ipcMain, dialog, session, Tray, Menu, nativeImage, clipboard } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const { spawn } = require('child_process');
 const {
-  loadStriverDpCurriculum,
-  selectDailyFiveProblems,
+  loadDsaCurriculum,
+  selectDailyProblems,
   prepareRandomizedViva
 } = require('./curriculum-engine');
 
@@ -16,6 +16,54 @@ let tray = null;
 let lastSeenInterceptUnix = 0;
 let fallbackServiceProc = null;
 let isQuitting = false;
+let lastInternalCopiedText = null;
+let cachedSettings = {
+  pasteMode: 'internal_only',
+  blockSolutionsTabs: true,
+  requireVideoWatch: true,
+  requiredVideoSeconds: 300
+};
+
+function updateCachedSettingsFromStatus(st) {
+  if (!st || !st.ok) return;
+  if (st.pasteMode) cachedSettings.pasteMode = st.pasteMode;
+  if (typeof st.blockSolutionsTabs === 'boolean') cachedSettings.blockSolutionsTabs = st.blockSolutionsTabs;
+  if (typeof st.requireVideoWatch === 'boolean') cachedSettings.requireVideoWatch = st.requireVideoWatch;
+  if (typeof st.requiredVideoSeconds === 'number') cachedSettings.requiredVideoSeconds = st.requiredVideoSeconds;
+}
+
+function normalizeClip(s) {
+  return String(s || '').replace(/\r\n/g, '\n');
+}
+
+function checkPasteAllowed(pastedText) {
+  const mode = cachedSettings.pasteMode || 'internal_only';
+  if (mode === 'allow_all') return { allowed: true };
+  if (mode === 'block_all') return { allowed: false, reason: 'Paste disabled in Settings' };
+  const incoming = normalizeClip(pastedText);
+  if (!incoming) return { allowed: true };
+  if (lastInternalCopiedText !== null && incoming === normalizeClip(lastInternalCopiedText)) {
+    return { allowed: true };
+  }
+  return { allowed: false, reason: 'External paste blocked — only in-app copy/paste allowed' };
+}
+
+ipcMain.on('arena:internal-copy', (_evt, text) => {
+  if (typeof text === 'string' && text.length > 0) {
+    lastInternalCopiedText = text;
+  }
+});
+
+ipcMain.on('arena:capture-clipboard-as-internal', () => {
+  try {
+    const t = clipboard.readText();
+    if (t) lastInternalCopiedText = t;
+  } catch {}
+});
+
+ipcMain.on('arena:check-paste-sync', (evt, pastedText) => {
+  evt.returnValue = checkPasteAllowed(pastedText);
+});
 
 const captureIdx = process.argv.indexOf('--capture-ui-preview');
 const captureOutputDir = captureIdx !== -1 ? process.argv[captureIdx + 1] : null;
@@ -99,6 +147,13 @@ function createTray() {
           mainWindow.focus();
         }
       }
+    },
+    {
+      label: 'Quit GameLock UI',
+      click: () => {
+        isQuitting = true;
+        app.quit();
+      }
     }
   ]);
   tray.setContextMenu(contextMenu);
@@ -160,12 +215,21 @@ app.on('web-contents-created', (_event, contents) => {
           'plus.takeuforward.org',
           'accounts.google.com',
           'github.com',
-          'challenges.cloudflare.com'
+          'challenges.cloudflare.com',
+          'youtube.com',
+          'www.youtube.com',
+          'm.youtube.com',
+          'youtu.be',
+          'youtube-nocookie.com',
+          'www.youtube-nocookie.com',
+          'googlevideo.com',
+          'ytimg.com',
+          'i.ytimg.com'
         ];
         const hostOk = allowedHosts.some(h => host === h || host.endsWith('.' + h));
         if (!hostOk) return false;
 
-        if (host.includes('leetcode.com')) {
+        if (cachedSettings.blockSolutionsTabs && host.includes('leetcode.com')) {
           if (/\/problems\/[^/]+\/(solutions|editorial|discuss)/i.test(u.pathname)) {
             return false;
           }
@@ -207,13 +271,29 @@ app.on('web-contents-created', (_event, contents) => {
         return;
       }
 
-      if (onProblemPage && input.type === 'keyDown') {
-        const isCtrlV = (input.control || input.meta) && key === 'v';
-        const isShiftIns = input.shift && key === 'insert';
-        if (isCtrlV || isShiftIns) {
-          event.preventDefault();
-          if (mainWindow && !mainWindow.isDestroyed()) {
-            mainWindow.webContents.send('arena:paste-blocked');
+      if (input.type === 'keyDown') {
+        const isCopyOrCut = (input.control || input.meta) && (key === 'c' || key === 'x');
+        if (isCopyOrCut) {
+          setTimeout(() => {
+            try {
+              const t = clipboard.readText();
+              if (t) lastInternalCopiedText = t;
+            } catch {}
+          }, 60);
+        }
+
+        if (onProblemPage) {
+          const isCtrlV = (input.control || input.meta) && key === 'v';
+          const isShiftIns = input.shift && key === 'insert';
+          if (isCtrlV || isShiftIns) {
+            const clip = clipboard.readText() || '';
+            const res = checkPasteAllowed(clip);
+            if (!res.allowed) {
+              event.preventDefault();
+              if (mainWindow && !mainWindow.isDestroyed()) {
+                mainWindow.webContents.send('arena:paste-blocked', res.reason);
+              }
+            }
           }
         }
       }
@@ -319,9 +399,10 @@ async function fetchSignedInLeetCodeUserAndSolvedDpSlugs(curriculum) {
 }
 
 ipcMain.handle('app:get-arena-preload-path', () => path.join(__dirname, 'arena-preload.js'));
-ipcMain.handle('app:get-curriculum', () => loadStriverDpCurriculum());
+ipcMain.handle('app:get-video-preload-path', () => path.join(__dirname, 'video-preload.js'));
+ipcMain.handle('app:get-curriculum', () => loadDsaCurriculum());
 ipcMain.handle('app:prepare-viva', (_evt, titleSlug) => {
-  const cur = loadStriverDpCurriculum();
+  const cur = loadDsaCurriculum();
   const prob = cur.problems.find(p => p.titleSlug.toLowerCase() === String(titleSlug).toLowerCase());
   return prepareRandomizedViva(prob);
 });
@@ -329,7 +410,9 @@ ipcMain.handle('app:prepare-viva', (_evt, titleSlug) => {
 ipcMain.handle('service:status', async () => {
   const ok = await ensureServiceReachable();
   if (!ok) return { ok: false, error: 'Service offline' };
-  return await callLockService('/api/status');
+  const st = await callLockService('/api/status');
+  updateCachedSettingsFromStatus(st);
+  return st;
 });
 
 ipcMain.handle('service:detect-valorant', async () => {
@@ -348,17 +431,20 @@ ipcMain.handle('service:pick-game-files', async (_evt, pickFolder) => {
 });
 
 ipcMain.handle('service:add-game', async (_evt, payload) => await callLockService('/api/add-game', 'POST', payload));
+ipcMain.handle('service:remove-game', async (_evt, payload) => await callLockService('/api/remove-game', 'POST', payload));
 ipcMain.handle('service:configure', async (_evt, payload) => await callLockService('/api/configure', 'POST', payload));
 ipcMain.handle('service:activate-strict-lock', async () => await callLockService('/api/activate-strict-lock', 'POST', {}));
 ipcMain.handle('service:start-problem', async (_evt, titleSlug) => await callLockService('/api/start-problem', 'POST', { titleSlug }));
+ipcMain.handle('service:report-video-progress', async (_evt, payload) => await callLockService('/api/report-video-progress', 'POST', payload));
 ipcMain.handle('service:verify-problem', async (_evt, payload) => await callLockService('/api/verify-problem', 'POST', payload));
 ipcMain.handle('service:sync-submissions', async () => await callLockService('/api/sync-submissions', 'POST', {}));
 
-ipcMain.handle('leetcode:sync-and-build-queue', async () => {
+ipcMain.handle('leetcode:sync-and-build-queue', async (_evt, forceRebuild = false) => {
   await ensureServiceReachable();
-  const curriculum = loadStriverDpCurriculum();
+  const curriculum = loadDsaCurriculum();
   const lcInfo = await fetchSignedInLeetCodeUserAndSolvedDpSlugs(curriculum);
   const svcStatus = await callLockService('/api/status');
+  updateCachedSettingsFromStatus(svcStatus);
 
   let effectiveUsername = svcStatus.leetCodeUsername || '';
   if (lcInfo.isSignedIn && lcInfo.username) {
@@ -381,10 +467,21 @@ ipcMain.handle('leetcode:sync-and-build-queue', async () => {
     ? svcStatus.istNowIso.slice(0, 10)
     : new Date().toISOString().slice(0, 10);
 
+  const dailyTarget = Math.max(1, Math.min(10, Number(svcStatus.dailyTarget) || 5));
+  const selectedTopics = Array.isArray(svcStatus.selectedTopics) ? svcStatus.selectedTopics : [];
+  const mixMode = svcStatus.mixMode || 'mixed';
+
   let dailyQueue = svcStatus.dailyProblems || [];
-  if (dailyQueue.length !== 5) {
-    const selected = selectDailyFiveProblems(curriculum, mergedSolvedSet, vaultSolvedDates, todayIso);
-    const regRes = await callLockService('/api/register-daily-queue', 'POST', { problems: selected });
+  if (forceRebuild || dailyQueue.length !== dailyTarget) {
+    const selected = selectDailyProblems(curriculum, mergedSolvedSet, vaultSolvedDates, todayIso, {
+      dailyTarget,
+      selectedTopics,
+      mixMode
+    });
+    const regRes = await callLockService('/api/register-daily-queue', 'POST', {
+      problems: selected,
+      forceRebuild: Boolean(forceRebuild)
+    });
     if (regRes.ok && regRes.dailyProblems) {
       dailyQueue = regRes.dailyProblems;
     }

@@ -47,18 +47,30 @@ namespace IronGateLock
         public bool KeystrokeProofOk { get; set; }
         public bool VivaPassed { get; set; }
         public bool LeetCodeAcceptedOk { get; set; }
+        public int VideoWatchedSeconds { get; set; }
+        public bool VideoWatchedOk { get; set; }
         public string VerifiedSubmissionId { get; set; }
         public long CompletedAtUnix { get; set; }
     }
 
     public class VaultState
     {
+        public int SettingsSchemaVersion { get; set; }
         public bool StrictLockActive { get; set; }
         public string LeetCodeUsername { get; set; }
         public bool IsUsernameVerifiedByLogin { get; set; }
         public string CloudJudgeUrl { get; set; }
         public string CloudSharedSecret { get; set; }
         public List<LockedGameEntry> LockedGames { get; set; }
+        public List<string> FreeDays { get; set; }
+        public int DailyTarget { get; set; }
+        public int UnlockDurationHours { get; set; }
+        public bool RequireVideoWatch { get; set; }
+        public int RequiredVideoSeconds { get; set; }
+        public string PasteMode { get; set; }
+        public List<string> SelectedTopics { get; set; }
+        public string MixMode { get; set; }
+        public bool BlockSolutionsTabs { get; set; }
         public string ActiveGamingDayKey { get; set; }
         public int BaselineTotalSolved { get; set; }
         public List<AssignedProblemState> DailyProblems { get; set; }
@@ -71,12 +83,22 @@ namespace IronGateLock
 
         public VaultState()
         {
+            SettingsSchemaVersion = 2;
             StrictLockActive = false;
             LeetCodeUsername = "";
             IsUsernameVerifiedByLogin = false;
             CloudJudgeUrl = "";
             CloudSharedSecret = "";
             LockedGames = new List<LockedGameEntry>();
+            FreeDays = new List<string> { "Saturday" };
+            DailyTarget = 5;
+            UnlockDurationHours = 0;
+            RequireVideoWatch = true;
+            RequiredVideoSeconds = 300;
+            PasteMode = "internal_only";
+            SelectedTopics = new List<string>();
+            MixMode = "mixed";
+            BlockSolutionsTabs = true;
             ActiveGamingDayKey = "";
             BaselineTotalSolved = -1;
             DailyProblems = new List<AssignedProblemState>();
@@ -193,6 +215,22 @@ namespace IronGateLock
             return false;
         }
 
+        public static DateTime GetBestKnownUtcFast()
+        {
+            lock (SyncRoot)
+            {
+                if (_hasValidSync)
+                {
+                    long nowTick = (long)GetTickCount64();
+                    if (nowTick >= _lastSyncTickMs)
+                    {
+                        return _lastSyncedUtc.AddMilliseconds(nowTick - _lastSyncTickMs);
+                    }
+                }
+            }
+            return DateTime.UtcNow;
+        }
+
         public static DateTime UtcToIst(DateTime utc)
         {
             return utc.AddMinutes(330);
@@ -223,23 +261,57 @@ namespace IronGateLock
 
         public static DateTime GetTonightCutoffUtc(DateTime istNow)
         {
-            DateTime gamingDate = istNow.AddHours(-5).Date;
-            DateTime cutoffIst = gamingDate.AddDays(1).AddHours(1).AddMinutes(30);
-            return cutoffIst.AddMinutes(-330);
+            return GetGamingDayStartUtc(istNow).AddDays(1);
+        }
+
+        public static DateTime ComputeCodingUnlockUntilUtc(DateTime utcNow, DateTime istNow, int unlockDurationHours = 24)
+        {
+            DateTime next5AmUtc = GetTonightCutoffUtc(istNow);
+            if (unlockDurationHours <= 0)
+            {
+                return next5AmUtc;
+            }
+            DateTime plusHoursUtc = utcNow.AddHours(unlockDurationHours);
+            return plusHoursUtc > next5AmUtc ? plusHoursUtc : next5AmUtc;
+        }
+
+        public static bool IsFreeDay(DateTime istNow, List<string> freeDays)
+        {
+            if (freeDays == null || freeDays.Count == 0) return false;
+            string todayName = istNow.DayOfWeek.ToString();
+            foreach (string d in freeDays)
+            {
+                if (!string.IsNullOrEmpty(d) && string.Equals(d.Trim(), todayName, StringComparison.OrdinalIgnoreCase))
+                {
+                    return true;
+                }
+            }
+            return false;
         }
 
         public static bool IsInAfterCutoffCurfew(DateTime istNow)
         {
-            TimeSpan t = istNow.TimeOfDay;
-            return t >= new TimeSpan(1, 30, 0) && t < new TimeSpan(5, 0, 0);
+            return false;
         }
+    }
+
+    public enum ValorantMatchState
+    {
+        NotInMatch = 0,
+        InMatch = 1,
+        Unknown = -1
     }
 
     public static class ValorantMatchInspector
     {
         public static string CustomLockfileOverridePath = "";
 
-        public static bool IsInActiveValorantMatch(out string loopStateDetail)
+        /// <summary>
+        /// Fail-safe match inspection: only a decoded, definitive sessionLoopState of the LOCAL player
+        /// yields NotInMatch. Timeouts, empty/missing presence data, or parse issues yield Unknown so an
+        /// ongoing match is never killed because of a transient Riot client API glitch.
+        /// </summary>
+        public static ValorantMatchState InspectValorantMatchState(out string loopStateDetail)
         {
             loopStateDetail = "NO_LOCKFILE";
             List<string> candidateLockfiles = new List<string>();
@@ -298,15 +370,31 @@ namespace IronGateLock
                     }
 
                     string presencesJson = LocalRiotGet(baseUrl + "/chat/v4/presences", authHeader);
-                    if (string.IsNullOrEmpty(presencesJson)) continue;
+                    if (string.IsNullOrEmpty(presencesJson))
+                    {
+                        loopStateDetail = "PRESENCES_UNREACHABLE";
+                        continue;
+                    }
 
                     JavaScriptSerializer serializer = new JavaScriptSerializer();
                     serializer.MaxJsonLength = 4 * 1024 * 1024;
                     Dictionary<string, object> root = serializer.Deserialize<Dictionary<string, object>>(presencesJson);
-                    if (root == null || !root.ContainsKey("presences")) continue;
+                    if (root == null || !root.ContainsKey("presences"))
+                    {
+                        loopStateDetail = "PRESENCES_PARSE_FAILED";
+                        continue;
+                    }
 
                     System.Collections.ArrayList presences = root["presences"] as System.Collections.ArrayList;
-                    if (presences == null) continue;
+                    if (presences == null || presences.Count == 0)
+                    {
+                        loopStateDetail = "PRESENCES_EMPTY";
+                        continue;
+                    }
+
+                    bool anyInGame = false;
+                    bool selfDefinitiveMenus = false;
+                    bool sawSelfPresence = false;
 
                     foreach (object item in presences)
                     {
@@ -316,13 +404,22 @@ namespace IronGateLock
                         string puuid = p.ContainsKey("puuid") && p["puuid"] != null ? p["puuid"].ToString() : "";
                         string product = p.ContainsKey("product") && p["product"] != null ? p["product"].ToString() : "";
 
-                        if (!string.IsNullOrEmpty(selfPuuid) && !string.Equals(puuid, selfPuuid, StringComparison.OrdinalIgnoreCase))
-                        {
-                            continue;
-                        }
                         if (!string.Equals(product, "valorant", StringComparison.OrdinalIgnoreCase))
                         {
                             continue;
+                        }
+
+                        // When the self puuid is known, only the local player's presence counts.
+                        // When it is unknown (session API hiccup), treat ANY valorant INGAME signal as
+                        // in-match (optimistic) but never as a definitive NotInMatch.
+                        if (!string.IsNullOrEmpty(selfPuuid) &&
+                            !string.Equals(puuid, selfPuuid, StringComparison.OrdinalIgnoreCase))
+                        {
+                            continue;
+                        }
+                        if (!string.IsNullOrEmpty(selfPuuid))
+                        {
+                            sawSelfPresence = true;
                         }
 
                         if (p.ContainsKey("private") && p["private"] != null)
@@ -338,13 +435,26 @@ namespace IronGateLock
                                     loopStateDetail = loopState;
                                     if (loopState == "INGAME" || loopState == "PREGAME")
                                     {
-                                        return true;
+                                        anyInGame = true;
                                     }
-                                    return false;
+                                    else if (!string.IsNullOrEmpty(selfPuuid))
+                                    {
+                                        selfDefinitiveMenus = true;
+                                    }
                                 }
                             }
                         }
                     }
+
+                    if (anyInGame)
+                    {
+                        return ValorantMatchState.InMatch;
+                    }
+                    if (selfDefinitiveMenus)
+                    {
+                        return ValorantMatchState.NotInMatch;
+                    }
+                    loopStateDetail = sawSelfPresence ? "SELF_NO_LOOPSTATE" : "SELF_PRESENCE_MISSING";
                 }
                 catch (Exception ex)
                 {
@@ -352,7 +462,13 @@ namespace IronGateLock
                 }
             }
 
-            return false;
+            return ValorantMatchState.Unknown;
+        }
+
+        public static bool IsInActiveValorantMatch(out string loopStateDetail)
+        {
+            ValorantMatchState st = InspectValorantMatchState(out loopStateDetail);
+            return st == ValorantMatchState.InMatch;
         }
 
         private static string ReadSharedFileText(string path)
@@ -368,8 +484,9 @@ namespace IronGateLock
         {
             HttpWebRequest req = (HttpWebRequest)WebRequest.Create(url);
             req.Method = "GET";
-            req.Timeout = 2000;
-            req.ReadWriteTimeout = 2000;
+            req.Accept = "application/json";
+            req.Timeout = 3500;
+            req.ReadWriteTimeout = 3500;
             req.Headers["Authorization"] = authHeader;
 
             req.ServerCertificateValidationCallback = delegate(object sender, X509Certificate cert, X509Chain chain, SslPolicyErrors errors)
@@ -580,7 +697,7 @@ namespace IronGateLock
 
         private void Log(string msg)
         {
-            string line = string.Format("[{0}] {1}", DateTime.UtcNow.ToString("o"), msg);
+            string line = string.Format("[{0}] {1}", TrustedTimeOracle.GetBestKnownUtcFast().ToString("o"), msg);
             try
             {
                 Console.WriteLine(line);
@@ -596,6 +713,7 @@ namespace IronGateLock
                 if (!File.Exists(_vaultFilePath))
                 {
                     _state = new VaultState();
+                    if (_isDevTestMode) _state.RequireVideoWatch = false;
                     SaveVaultUnlocked();
                     return;
                 }
@@ -608,6 +726,31 @@ namespace IronGateLock
                     JavaScriptSerializer jss = new JavaScriptSerializer();
                     jss.MaxJsonLength = 8 * 1024 * 1024;
                     _state = jss.Deserialize<VaultState>(json) ?? new VaultState();
+                    if (_state.FreeDays == null)
+                    {
+                        _state.FreeDays = new List<string> { "Saturday" };
+                    }
+                    if (_state.SettingsSchemaVersion < 2)
+                    {
+                        if (_state.DailyTarget <= 0) _state.DailyTarget = 5;
+                        if (_state.UnlockDurationHours < 0) _state.UnlockDurationHours = 0;
+                        _state.RequireVideoWatch = !_isDevTestMode;
+                        if (_state.RequiredVideoSeconds <= 0) _state.RequiredVideoSeconds = 300;
+                        if (string.IsNullOrEmpty(_state.PasteMode)) _state.PasteMode = "internal_only";
+                        if (_state.SelectedTopics == null) _state.SelectedTopics = new List<string>();
+                        if (string.IsNullOrEmpty(_state.MixMode)) _state.MixMode = "mixed";
+                        _state.BlockSolutionsTabs = true;
+                        _state.SettingsSchemaVersion = 2;
+                        SaveVaultUnlocked();
+                    }
+                    else
+                    {
+                        if (_state.DailyTarget < 1 || _state.DailyTarget > 10) _state.DailyTarget = 5;
+                        if (_state.RequiredVideoSeconds < 30) _state.RequiredVideoSeconds = 300;
+                        if (string.IsNullOrEmpty(_state.PasteMode)) _state.PasteMode = "internal_only";
+                        if (_state.SelectedTopics == null) _state.SelectedTopics = new List<string>();
+                        if (string.IsNullOrEmpty(_state.MixMode)) _state.MixMode = "mixed";
+                    }
                 }
                 catch (Exception ex)
                 {
@@ -822,7 +965,12 @@ namespace IronGateLock
                     long nowUnix = TrustedTimeOracle.ToUnixSeconds(utcNow);
 
                     string todayKey = TrustedTimeOracle.GetGamingDayKey(istNow);
-                    if (_state.ActiveGamingDayKey != todayKey)
+                    bool isFreeDayToday = TrustedTimeOracle.IsFreeDay(istNow, _state.FreeDays);
+                    bool hasActiveCodingUnlock = _state.UnlockedUntilUnixUtc > nowUnix;
+
+                    // Only rotate the daily problem queue when no coding unlock is currently active,
+                    // so solving problems at night won't wipe your completed queue at 5:00 AM.
+                    if (_state.ActiveGamingDayKey != todayKey && !hasActiveCodingUnlock)
                     {
                         _state.ActiveGamingDayKey = todayKey;
                         _state.DailyProblems = new List<AssignedProblemState>();
@@ -830,72 +978,58 @@ namespace IronGateLock
                         SaveVaultUnlocked();
                     }
 
-                    if (istNow.DayOfWeek == DayOfWeek.Saturday)
+                    if (isFreeDayToday)
                     {
-                        nextMode = "UNLOCKED_SATURDAY";
+                        nextMode = "UNLOCKED_FREE_DAY";
                         shouldAllowExecution = true;
                         _state.GraceStartedUnixUtc = 0;
-                        DateTime satMidnightUtc = istNow.Date.AddDays(1).AddMinutes(-330);
-                        long satEndUnix = TrustedTimeOracle.ToUnixSeconds(satMidnightUtc);
-                        if (_state.UnlockedUntilUnixUtc < satEndUnix)
+                        DateTime freeDayEndUtc = TrustedTimeOracle.GetTonightCutoffUtc(istNow);
+                        long freeEndUnix = TrustedTimeOracle.ToUnixSeconds(freeDayEndUtc);
+                        if (_state.UnlockedUntilUnixUtc < freeEndUnix)
                         {
-                            _state.UnlockedUntilUnixUtc = satEndUnix;
+                            _state.UnlockedUntilUnixUtc = freeEndUnix;
                             SaveVaultUnlocked();
                         }
                     }
-                    else if (_state.UnlockedUntilUnixUtc > nowUnix)
+                    else if (hasActiveCodingUnlock)
                     {
-                        nextMode = "UNLOCKED_CODING_UNTIL_0130";
+                        nextMode = "UNLOCKED_CODING_UNTIL_0500";
                         shouldAllowExecution = true;
                         _state.GraceStartedUnixUtc = 0;
                     }
-                    else if (_state.UnlockedUntilUnixUtc > 0 && (nowUnix - _state.UnlockedUntilUnixUtc) < 4200L)
+                    else
                     {
+                        // Never engage lock while Valorant (or another locked game) is currently open.
                         bool anyGameRunning = IsAnyLockedProcessRunningUnlocked();
-                        string loopDetail = "GAME_NOT_RUNNING";
-                        bool inActiveMatch = anyGameRunning && ValorantMatchInspector.IsInActiveValorantMatch(out loopDetail);
-                        _lastMatchLoopState = loopDetail;
-
-                        if (inActiveMatch)
+                        if (anyGameRunning)
                         {
+                            string loopDetail = "GAME_RUNNING";
+                            ValorantMatchInspector.InspectValorantMatchState(out loopDetail);
+                            _lastMatchLoopState = loopDetail;
+
                             if (_state.GraceStartedUnixUtc == 0)
                             {
                                 _state.GraceStartedUnixUtc = nowUnix;
                                 SaveVaultUnlocked();
-                                Log("Cutoff reached while in active Valorant match (" + loopDetail + "). Allowing current match to finish!");
+                                Log("Locked game is currently running (" + loopDetail + "). Deferring lock until game exits.");
                             }
 
-                            if ((nowUnix - _state.GraceStartedUnixUtc) <= 3900L)
-                            {
-                                nextMode = "GRACE_WAITING_MATCH_END";
-                                shouldAllowExecution = true;
-                            }
-                            else
-                            {
-                                _state.UnlockedUntilUnixUtc = 0;
-                                _state.GraceStartedUnixUtc = 0;
-                                SaveVaultUnlocked();
-                                nextMode = "LOCKED";
-                                shouldAllowExecution = false;
-                            }
+                            nextMode = "GRACE_WAITING_MATCH_END";
+                            shouldAllowExecution = true;
                         }
                         else
                         {
-                            if (_state.GraceStartedUnixUtc > 0)
+                            _lastMatchLoopState = "GAME_NOT_RUNNING";
+                            if (_state.UnlockedUntilUnixUtc > 0 || _state.GraceStartedUnixUtc > 0)
                             {
-                                Log("Valorant match finished (state=" + loopDetail + "). Engaging lock immediately!");
+                                Log("Open game exited / unlock expired while closed. Engaging lock.");
+                                _state.UnlockedUntilUnixUtc = 0;
+                                _state.GraceStartedUnixUtc = 0;
+                                SaveVaultUnlocked();
                             }
-                            _state.UnlockedUntilUnixUtc = 0;
-                            _state.GraceStartedUnixUtc = 0;
-                            SaveVaultUnlocked();
                             nextMode = "LOCKED";
                             shouldAllowExecution = false;
                         }
-                    }
-                    else
-                    {
-                        nextMode = TrustedTimeOracle.IsInAfterCutoffCurfew(istNow) ? "LOCKED_NIGHT_CURFEW" : "LOCKED";
-                        shouldAllowExecution = false;
                     }
                 }
 
@@ -906,7 +1040,26 @@ namespace IronGateLock
 
         private bool IsAnyLockedProcessRunningUnlocked()
         {
-            HashSet<string> targetProcNames = GetLockedProcessNamesUnlocked();
+            HashSet<string> targetProcNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (LockedGameEntry g in _state.LockedGames)
+            {
+                foreach (string exePath in g.ExecutablePaths)
+                {
+                    string nameNoExt = Path.GetFileNameWithoutExtension(exePath);
+                    if (string.IsNullOrEmpty(nameNoExt) ||
+                        string.Equals(nameNoExt, "vgc", StringComparison.OrdinalIgnoreCase) ||
+                        string.Equals(nameNoExt, "vgtray", StringComparison.OrdinalIgnoreCase))
+                    {
+                        continue;
+                    }
+                    // RiotClientServices.exe often remains minimized in tray after VALORANT exits.
+                    if (g.IsValorant && string.Equals(nameNoExt, "RiotClientServices", StringComparison.OrdinalIgnoreCase))
+                    {
+                        continue;
+                    }
+                    targetProcNames.Add(nameNoExt);
+                }
+            }
             if (targetProcNames.Count == 0) return false;
 
             Process[] procs = Process.GetProcesses();
@@ -982,32 +1135,7 @@ namespace IronGateLock
             }
             else
             {
-                HashSet<string> targetNames = GetLockedProcessNamesUnlocked();
-                if (targetNames.Count > 0)
-                {
-                    Process[] procs = Process.GetProcesses();
-                    foreach (Process proc in procs)
-                    {
-                        try
-                        {
-                            if (targetNames.Contains(proc.ProcessName))
-                            {
-                                string blockedName = proc.ProcessName;
-                                Log("Intercepted & terminating locked game process: " + blockedName + " (PID " + proc.Id + ")");
-                                try { proc.Kill(); } catch { }
-                                _state.LastInterceptUnixUtc = TrustedTimeOracle.ToUnixSeconds(DateTime.UtcNow);
-                                _state.LastBlockedProcessName = blockedName;
-                                SaveVaultUnlocked();
-                            }
-                        }
-                        catch { }
-                        finally
-                        {
-                            proc.Dispose();
-                        }
-                    }
-                }
-
+                // Never terminate already-open game processes; only intercept/block new launches.
                 string promptExe = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "GameLockPrompt.exe");
                 bool useIfeoPrompt = !_isDevTestMode && File.Exists(promptExe);
 
@@ -1215,6 +1343,10 @@ namespace IronGateLock
                 {
                     responsePayload = HandleAddGame(jss.Deserialize<Dictionary<string, object>>(body));
                 }
+                else if (path == "/api/remove-game" && ctx.Request.HttpMethod == "POST")
+                {
+                    responsePayload = HandleRemoveGame(jss.Deserialize<Dictionary<string, object>>(body));
+                }
                 else if (path == "/api/activate-strict-lock" && ctx.Request.HttpMethod == "POST")
                 {
                     responsePayload = HandleActivateStrictLock();
@@ -1231,6 +1363,10 @@ namespace IronGateLock
                 {
                     responsePayload = HandleVerifyProblem(jss.Deserialize<Dictionary<string, object>>(body));
                 }
+                else if (path == "/api/report-video-progress" && ctx.Request.HttpMethod == "POST")
+                {
+                    responsePayload = HandleReportVideoProgress(jss.Deserialize<Dictionary<string, object>>(body));
+                }
                 else if (path == "/api/sync-submissions" && ctx.Request.HttpMethod == "POST")
                 {
                     responsePayload = AutoSyncSubmissionsFromLeetCode();
@@ -1243,7 +1379,7 @@ namespace IronGateLock
                         : "VALORANT";
                     lock (_stateLock)
                     {
-                        _state.LastInterceptUnixUtc = TrustedTimeOracle.ToUnixSeconds(DateTime.UtcNow);
+                        _state.LastInterceptUnixUtc = TrustedTimeOracle.ToUnixSeconds(TrustedTimeOracle.GetBestKnownUtcFast());
                         _state.LastBlockedProcessName = procName;
                         SaveVaultUnlocked();
                     }
@@ -1264,6 +1400,7 @@ namespace IronGateLock
                         {
                             ApplyPermissionsAndProcessRulesUnlocked(true);
                             _state = new VaultState();
+                            if (_isDevTestMode) _state.RequireVideoWatch = false;
                             SaveVaultUnlocked();
                         }
                         Dictionary<string, object> ok = new Dictionary<string, object>();
@@ -1342,21 +1479,30 @@ namespace IronGateLock
                 int solvedTodayCount = 0;
                 foreach (AssignedProblemState p in _state.DailyProblems)
                 {
-                    if (p.KeystrokeProofOk && p.VivaPassed && p.LeetCodeAcceptedOk)
+                    if (IsProblemCompletedUnlocked(p))
                     {
                         solvedTodayCount++;
                     }
                 }
 
+                bool isFreeDay = verified && TrustedTimeOracle.IsFreeDay(istNow, _state.FreeDays);
+                bool canCustomize = CanCustomizeUnlocked(utcNow, verified);
+                int effectiveTarget = GetEffectiveDailyTargetUnlocked();
+
                 Dictionary<string, object> res = new Dictionary<string, object>();
                 res["ok"] = true;
                 res["mode"] = _currentEffectiveMode;
                 res["strictLockActive"] = _state.StrictLockActive;
+                res["canCustomize"] = canCustomize;
                 res["timeVerified"] = verified;
                 res["timeSource"] = _currentTimeSource;
                 res["istNowIso"] = verified ? istNow.ToString("yyyy-MM-dd HH:mm:ss") : "UNVERIFIED";
+                res["serverNowUnixUtc"] = verified ? TrustedTimeOracle.ToUnixSeconds(utcNow) : 0;
+                res["graceStartedUnixUtc"] = _state.GraceStartedUnixUtc;
                 res["dayOfWeek"] = verified ? istNow.DayOfWeek.ToString() : "UNKNOWN";
-                res["isSaturday"] = verified && (istNow.DayOfWeek == DayOfWeek.Saturday);
+                res["isSaturday"] = isFreeDay;
+                res["isFreeDay"] = isFreeDay;
+                res["freeDays"] = _state.FreeDays ?? new List<string> { "Saturday" };
                 res["isAfterCutoffCurfew"] = verified && TrustedTimeOracle.IsInAfterCutoffCurfew(istNow);
                 res["gamingDayKey"] = _state.ActiveGamingDayKey;
                 res["leetCodeUsername"] = _state.LeetCodeUsername;
@@ -1364,7 +1510,14 @@ namespace IronGateLock
                 res["lockedGames"] = _state.LockedGames;
                 res["dailyProblems"] = _state.DailyProblems;
                 res["solvedTodayCount"] = solvedTodayCount;
-                res["dailyTarget"] = 5;
+                res["dailyTarget"] = effectiveTarget;
+                res["unlockDurationHours"] = _state.UnlockDurationHours;
+                res["requireVideoWatch"] = _state.RequireVideoWatch;
+                res["requiredVideoSeconds"] = _state.RequiredVideoSeconds;
+                res["pasteMode"] = string.IsNullOrEmpty(_state.PasteMode) ? "internal_only" : _state.PasteMode;
+                res["selectedTopics"] = _state.SelectedTopics ?? new List<string>();
+                res["mixMode"] = string.IsNullOrEmpty(_state.MixMode) ? "mixed" : _state.MixMode;
+                res["blockSolutionsTabs"] = _state.BlockSolutionsTabs;
                 res["unlockedUntilUnixUtc"] = _state.UnlockedUntilUnixUtc;
                 res["unlockedUntilIst"] = _state.UnlockedUntilUnixUtc > 0
                     ? TrustedTimeOracle.UtcToIst(TrustedTimeOracle.FromUnixSeconds(_state.UnlockedUntilUnixUtc)).ToString("yyyy-MM-dd hh:mm tt")
@@ -1378,11 +1531,174 @@ namespace IronGateLock
             }
         }
 
+        private int GetEffectiveDailyTargetUnlocked()
+        {
+            if (_state.DailyTarget < 1 || _state.DailyTarget > 10) return 5;
+            return _state.DailyTarget;
+        }
+
+        private bool IsProblemCompletedUnlocked(AssignedProblemState p)
+        {
+            if (p == null) return false;
+            bool codeOk = p.KeystrokeProofOk && p.VivaPassed && p.LeetCodeAcceptedOk;
+            if (!codeOk) return false;
+            if (_state.RequireVideoWatch && !p.VideoWatchedOk) return false;
+            return true;
+        }
+
+        private bool CanCustomizeUnlocked(DateTime utcNow, bool timeVerified)
+        {
+            if (!_state.StrictLockActive || _state.LockedGames.Count == 0)
+            {
+                return true;
+            }
+            if (!timeVerified)
+            {
+                return false;
+            }
+            DateTime istNow = TrustedTimeOracle.UtcToIst(utcNow);
+            long nowUnix = TrustedTimeOracle.ToUnixSeconds(utcNow);
+            if (TrustedTimeOracle.IsFreeDay(istNow, _state.FreeDays))
+            {
+                return true;
+            }
+            if (_state.UnlockedUntilUnixUtc > nowUnix)
+            {
+                return true;
+            }
+            return false;
+        }
+
         private Dictionary<string, object> HandleConfigure(Dictionary<string, object> req)
         {
             if (req == null) return ErrorObj("Empty request.");
+            DateTime utcNow;
+            string src;
+            bool verified = TrustedTimeOracle.TryGetVerifiedUtc(out utcNow, out src);
+            bool needReEval = false;
+
             lock (_stateLock)
             {
+                if (req.ContainsKey("freeDays") && req["freeDays"] is System.Collections.ArrayList)
+                {
+                    if (!CanCustomizeUnlocked(utcNow, verified))
+                    {
+                        return ErrorObj("Free days can only be changed when GameLock is unlocked.");
+                    }
+
+                    string[] validDays = new string[] { "Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday" };
+                    List<string> updatedDays = new List<string>();
+                    foreach (object item in (System.Collections.ArrayList)req["freeDays"])
+                    {
+                        if (item == null) continue;
+                        string raw = item.ToString().Trim();
+                        string matched = validDays.FirstOrDefault(d => string.Equals(d, raw, StringComparison.OrdinalIgnoreCase));
+                        if (matched != null && !updatedDays.Contains(matched, StringComparer.OrdinalIgnoreCase))
+                        {
+                            updatedDays.Add(matched);
+                        }
+                    }
+                    _state.FreeDays = updatedDays;
+                    needReEval = true;
+                }
+
+                bool hasRuleChange = req.ContainsKey("dailyTarget") || req.ContainsKey("unlockDurationHours") ||
+                    req.ContainsKey("requireVideoWatch") || req.ContainsKey("requiredVideoSeconds") ||
+                    req.ContainsKey("pasteMode") || req.ContainsKey("selectedTopics") ||
+                    req.ContainsKey("mixMode") || req.ContainsKey("blockSolutionsTabs");
+
+                if (hasRuleChange)
+                {
+                    if (!CanCustomizeUnlocked(utcNow, verified))
+                    {
+                        return ErrorObj("Settings can only be changed when GameLock is unlocked.");
+                    }
+
+                    bool queueSettingsChanged = false;
+                    if (req.ContainsKey("dailyTarget") && req["dailyTarget"] != null)
+                    {
+                        int dt = Convert.ToInt32(req["dailyTarget"]);
+                        if (dt < 1) dt = 1;
+                        if (dt > 10) dt = 10;
+                        if (_state.DailyTarget != dt)
+                        {
+                            _state.DailyTarget = dt;
+                            queueSettingsChanged = true;
+                        }
+                    }
+
+                    if (req.ContainsKey("unlockDurationHours") && req["unlockDurationHours"] != null)
+                    {
+                        int hrs = Convert.ToInt32(req["unlockDurationHours"]);
+                        if (hrs < 0) hrs = 0;
+                        if (hrs > 48) hrs = 48;
+                        _state.UnlockDurationHours = hrs;
+                    }
+
+                    if (req.ContainsKey("requireVideoWatch") && req["requireVideoWatch"] != null)
+                    {
+                        _state.RequireVideoWatch = Convert.ToBoolean(req["requireVideoWatch"]);
+                    }
+
+                    if (req.ContainsKey("requiredVideoSeconds") && req["requiredVideoSeconds"] != null)
+                    {
+                        int secs = Convert.ToInt32(req["requiredVideoSeconds"]);
+                        if (secs < 30) secs = 30;
+                        if (secs > 1800) secs = 1800;
+                        _state.RequiredVideoSeconds = secs;
+                    }
+
+                    if (req.ContainsKey("pasteMode") && req["pasteMode"] != null)
+                    {
+                        string pm = req["pasteMode"].ToString().Trim().ToLowerInvariant();
+                        if (pm == "internal_only" || pm == "allow_all" || pm == "block_all")
+                        {
+                            _state.PasteMode = pm;
+                        }
+                    }
+
+                    if (req.ContainsKey("selectedTopics") && req["selectedTopics"] is System.Collections.ArrayList)
+                    {
+                        List<string> topics = new List<string>();
+                        foreach (object item in (System.Collections.ArrayList)req["selectedTopics"])
+                        {
+                            if (item == null) continue;
+                            string t = item.ToString().Trim();
+                            if (!string.IsNullOrEmpty(t) && !topics.Contains(t, StringComparer.OrdinalIgnoreCase))
+                            {
+                                topics.Add(t);
+                            }
+                        }
+                        _state.SelectedTopics = topics;
+                        queueSettingsChanged = true;
+                    }
+
+                    if (req.ContainsKey("mixMode") && req["mixMode"] != null)
+                    {
+                        string mm = req["mixMode"].ToString().Trim().ToLowerInvariant();
+                        if (mm == "mixed" || mm == "sequential")
+                        {
+                            if (_state.MixMode != mm)
+                            {
+                                _state.MixMode = mm;
+                                queueSettingsChanged = true;
+                            }
+                        }
+                    }
+
+                    if (req.ContainsKey("blockSolutionsTabs") && req["blockSolutionsTabs"] != null)
+                    {
+                        _state.BlockSolutionsTabs = Convert.ToBoolean(req["blockSolutionsTabs"]);
+                    }
+
+                    if (queueSettingsChanged)
+                    {
+                        // Reset daily queue so new count/topics apply on next sync
+                        _state.DailyProblems = new List<AssignedProblemState>();
+                    }
+                    needReEval = true;
+                }
+
                 if (req.ContainsKey("leetCodeUsername") && req["leetCodeUsername"] != null)
                 {
                     string newUser = req["leetCodeUsername"].ToString().Trim();
@@ -1431,10 +1747,16 @@ namespace IronGateLock
                 }
 
                 SaveVaultUnlocked();
-                Dictionary<string, object> ok = new Dictionary<string, object>();
-                ok["ok"] = true;
-                return ok;
             }
+
+            if (needReEval)
+            {
+                EvaluateAndEnforce();
+            }
+
+            Dictionary<string, object> ok = new Dictionary<string, object>();
+            ok["ok"] = true;
+            return ok;
         }
 
         private Dictionary<string, object> HandleAddGame(Dictionary<string, object> req)
@@ -1498,7 +1820,7 @@ namespace IronGateLock
                     entry.Name = name;
                     entry.IsValorant = isValorant;
                     entry.ExecutablePaths = paths;
-                    entry.AddedAtIso = DateTime.UtcNow.ToString("o");
+                    entry.AddedAtIso = TrustedTimeOracle.GetBestKnownUtcFast().ToString("o");
                     _state.LockedGames.Add(entry);
                 }
 
@@ -1508,6 +1830,60 @@ namespace IronGateLock
             Dictionary<string, object> res = new Dictionary<string, object>();
             res["ok"] = true;
             res["lockedPathCount"] = paths.Count;
+            return res;
+        }
+
+        private Dictionary<string, object> HandleRemoveGame(Dictionary<string, object> req)
+        {
+            if (req == null) return ErrorObj("Empty request.");
+            string id = req.ContainsKey("id") && req["id"] != null ? req["id"].ToString().Trim() : "";
+            string name = req.ContainsKey("name") && req["name"] != null ? req["name"].ToString().Trim() : "";
+
+            if (string.IsNullOrEmpty(id) && string.IsNullOrEmpty(name))
+            {
+                return ErrorObj("Specify game id or name to remove.");
+            }
+
+            DateTime utcNow;
+            string src;
+            bool verified = TrustedTimeOracle.TryGetVerifiedUtc(out utcNow, out src);
+
+            lock (_stateLock)
+            {
+                if (!CanCustomizeUnlocked(utcNow, verified))
+                {
+                    return ErrorObj("Games can only be removed when GameLock is unlocked.");
+                }
+
+                LockedGameEntry target = _state.LockedGames.FirstOrDefault(g =>
+                    (!string.IsNullOrEmpty(id) && string.Equals(g.Id, id, StringComparison.OrdinalIgnoreCase)) ||
+                    (!string.IsNullOrEmpty(name) && string.Equals(g.Name, name, StringComparison.OrdinalIgnoreCase)));
+
+                if (target == null)
+                {
+                    return ErrorObj("Game not found.");
+                }
+
+                foreach (string exePath in target.ExecutablePaths)
+                {
+                    if (!_isDevTestMode)
+                    {
+                        SetIfeoDebuggerIntercept(exePath, false);
+                    }
+                    _appliedIfeoLockedExes[exePath] = false;
+                    SetExecutableDenyAcl(exePath, false);
+                    _appliedAclLockedPaths[exePath] = false;
+                }
+
+                _state.LockedGames.Remove(target);
+                SaveVaultUnlocked();
+                Log("Removed game from GameLock: " + target.Name);
+            }
+
+            EvaluateAndEnforce();
+
+            Dictionary<string, object> res = new Dictionary<string, object>();
+            res["ok"] = true;
             return res;
         }
 
@@ -1553,7 +1929,10 @@ namespace IronGateLock
 
             lock (_stateLock)
             {
-                if (_state.ActiveGamingDayKey == todayKey && _state.DailyProblems != null && _state.DailyProblems.Count == 5)
+                int targetCount = GetEffectiveDailyTargetUnlocked();
+                bool forceRebuild = req.ContainsKey("forceRebuild") && Convert.ToBoolean(req["forceRebuild"]) && CanCustomizeUnlocked(utcNow, true);
+
+                if (!forceRebuild && _state.ActiveGamingDayKey == todayKey && _state.DailyProblems != null && _state.DailyProblems.Count == targetCount)
                 {
                     Dictionary<string, object> already = new Dictionary<string, object>();
                     already["ok"] = true;
@@ -1563,9 +1942,9 @@ namespace IronGateLock
                 }
 
                 System.Collections.ArrayList arr = req["problems"] as System.Collections.ArrayList;
-                if (arr == null || arr.Count != 5)
+                if (arr == null || arr.Count != targetCount)
                 {
-                    return ErrorObj("Queue must contain 5 problems.");
+                    return ErrorObj("Queue must contain " + targetCount + " problems.");
                 }
 
                 List<AssignedProblemState> list = new List<AssignedProblemState>();
@@ -1577,12 +1956,12 @@ namespace IronGateLock
                     ps.TitleSlug = d["titleSlug"].ToString();
                     ps.Title = d["title"].ToString();
                     ps.Difficulty = d.ContainsKey("difficulty") ? d["difficulty"].ToString() : "Medium";
-                    ps.Category = d.ContainsKey("category") ? d["category"].ToString() : "DP";
+                    ps.Category = d.ContainsKey("category") ? d["category"].ToString() : "DSA";
                     ps.IsRevision = d.ContainsKey("isRevision") && Convert.ToBoolean(d["isRevision"]);
                     list.Add(ps);
                 }
 
-                if (list.Count != 5) return ErrorObj("Invalid problem entries.");
+                if (list.Count != targetCount) return ErrorObj("Invalid problem entries.");
 
                 _state.ActiveGamingDayKey = todayKey;
                 _state.DailyProblems = list;
@@ -1669,11 +2048,6 @@ namespace IronGateLock
             DateTime istNow = TrustedTimeOracle.UtcToIst(utcNow);
             long nowUnix = TrustedTimeOracle.ToUnixSeconds(utcNow);
 
-            if (TrustedTimeOracle.IsInAfterCutoffCurfew(istNow) && istNow.DayOfWeek != DayOfWeek.Saturday)
-            {
-                return ErrorObj("After 1:30 AM curfew. Unlocks resume after 5:00 AM.");
-            }
-
             string username;
             long startedUnix;
             lock (_stateLock)
@@ -1731,16 +2105,17 @@ namespace IronGateLock
 
                 _state.SolvedSlugDates[slug] = istNow.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
 
-                int doneCount = _state.DailyProblems.Count(p => p.KeystrokeProofOk && p.VivaPassed && p.LeetCodeAcceptedOk);
+                int targetCount = GetEffectiveDailyTargetUnlocked();
+                int doneCount = _state.DailyProblems.Count(p => IsProblemCompletedUnlocked(p));
                 bool unlockedNow = false;
 
-                if (doneCount >= 5)
+                if (doneCount >= targetCount)
                 {
-                    DateTime cutoffUtc = TrustedTimeOracle.GetTonightCutoffUtc(istNow);
+                    DateTime cutoffUtc = TrustedTimeOracle.ComputeCodingUnlockUntilUtc(utcNow, istNow, _state.UnlockDurationHours);
                     _state.UnlockedUntilUnixUtc = TrustedTimeOracle.ToUnixSeconds(cutoffUtc);
                     _state.GraceStartedUnixUtc = 0;
                     unlockedNow = true;
-                    Log("ALL 5/5 STRIVER DP PROBLEMS VERIFIED! Unlocking games until 1:30 AM IST.");
+                    Log("ALL " + targetCount + "/" + targetCount + " DSA PROBLEMS VERIFIED! Unlocking games until " + TrustedTimeOracle.UtcToIst(cutoffUtc).ToString("yyyy-MM-dd hh:mm tt") + " IST.");
                 }
 
                 SaveVaultUnlocked();
@@ -1749,8 +2124,74 @@ namespace IronGateLock
                 Dictionary<string, object> res = new Dictionary<string, object>();
                 res["ok"] = true;
                 res["solvedTodayCount"] = doneCount;
+                res["dailyTarget"] = targetCount;
                 res["unlockedNow"] = unlockedNow;
                 res["unlockedUntilUnixUtc"] = _state.UnlockedUntilUnixUtc;
+                return res;
+            }
+        }
+
+        private Dictionary<string, object> HandleReportVideoProgress(Dictionary<string, object> req)
+        {
+            if (req == null || !req.ContainsKey("titleSlug")) return ErrorObj("Missing titleSlug.");
+            string slug = req["titleSlug"].ToString().Trim();
+            int watchedSeconds = req.ContainsKey("watchedSeconds") && req["watchedSeconds"] != null
+                ? Convert.ToInt32(req["watchedSeconds"])
+                : 0;
+            bool completedFlag = req.ContainsKey("completed") && req["completed"] != null && Convert.ToBoolean(req["completed"]);
+
+            DateTime utcNow;
+            string src;
+            if (!TrustedTimeOracle.TryGetVerifiedUtc(out utcNow, out src))
+            {
+                return ErrorObj("Network time unavailable.");
+            }
+            DateTime istNow = TrustedTimeOracle.UtcToIst(utcNow);
+            long nowUnix = TrustedTimeOracle.ToUnixSeconds(utcNow);
+
+            lock (_stateLock)
+            {
+                AssignedProblemState target = _state.DailyProblems.FirstOrDefault(p =>
+                    string.Equals(p.TitleSlug, slug, StringComparison.OrdinalIgnoreCase));
+                if (target == null) return ErrorObj("Problem not in today's queue.");
+
+                if (watchedSeconds > target.VideoWatchedSeconds)
+                {
+                    target.VideoWatchedSeconds = watchedSeconds;
+                }
+
+                int requiredSecs = _state.RequiredVideoSeconds > 0 ? _state.RequiredVideoSeconds : 300;
+                if (completedFlag || target.VideoWatchedSeconds >= requiredSecs)
+                {
+                    target.VideoWatchedOk = true;
+                }
+
+                int targetCount = GetEffectiveDailyTargetUnlocked();
+                int doneCount = _state.DailyProblems.Count(p => IsProblemCompletedUnlocked(p));
+                bool unlockedNow = false;
+
+                if (doneCount >= targetCount && _state.UnlockedUntilUnixUtc <= nowUnix)
+                {
+                    DateTime cutoffUtc = TrustedTimeOracle.ComputeCodingUnlockUntilUtc(utcNow, istNow, _state.UnlockDurationHours);
+                    _state.UnlockedUntilUnixUtc = TrustedTimeOracle.ToUnixSeconds(cutoffUtc);
+                    _state.GraceStartedUnixUtc = 0;
+                    unlockedNow = true;
+                    Log("ALL " + targetCount + "/" + targetCount + " DSA PROBLEMS + VIDEOS VERIFIED! Unlocking games.");
+                }
+
+                SaveVaultUnlocked();
+                if (unlockedNow)
+                {
+                    EvaluateAndEnforce();
+                }
+
+                Dictionary<string, object> res = new Dictionary<string, object>();
+                res["ok"] = true;
+                res["videoWatchedSeconds"] = target.VideoWatchedSeconds;
+                res["videoWatchedOk"] = target.VideoWatchedOk;
+                res["solvedTodayCount"] = doneCount;
+                res["dailyTarget"] = targetCount;
+                res["unlockedNow"] = unlockedNow;
                 return res;
             }
         }
@@ -1792,7 +2233,8 @@ namespace IronGateLock
 
             lock (_stateLock)
             {
-                int prevDone = _state.DailyProblems.Count(p => p.KeystrokeProofOk && p.VivaPassed && p.LeetCodeAcceptedOk);
+                int targetCount = GetEffectiveDailyTargetUnlocked();
+                int prevDone = _state.DailyProblems.Count(p => IsProblemCompletedUnlocked(p));
                 bool changed = false;
 
                 foreach (AssignedProblemState prob in _state.DailyProblems)
@@ -1824,18 +2266,17 @@ namespace IronGateLock
                     }
                 }
 
-                int newDone = _state.DailyProblems.Count(p => p.KeystrokeProofOk && p.VivaPassed && p.LeetCodeAcceptedOk);
+                int newDone = _state.DailyProblems.Count(p => IsProblemCompletedUnlocked(p));
                 bool unlockedNow = false;
 
-                if (newDone >= 5 && _state.UnlockedUntilUnixUtc <= nowUnix &&
-                    (!TrustedTimeOracle.IsInAfterCutoffCurfew(istNow) || istNow.DayOfWeek == DayOfWeek.Saturday))
+                if (newDone >= targetCount && _state.UnlockedUntilUnixUtc <= nowUnix)
                 {
-                    DateTime cutoffUtc = TrustedTimeOracle.GetTonightCutoffUtc(istNow);
+                    DateTime cutoffUtc = TrustedTimeOracle.ComputeCodingUnlockUntilUtc(utcNow, istNow, _state.UnlockDurationHours);
                     _state.UnlockedUntilUnixUtc = TrustedTimeOracle.ToUnixSeconds(cutoffUtc);
                     _state.GraceStartedUnixUtc = 0;
                     changed = true;
                     unlockedNow = true;
-                    Log("ALL 5/5 PROBLEMS AUTO-VERIFIED ON LEETCODE! Unlocking games until 1:30 AM IST.");
+                    Log("ALL " + targetCount + "/" + targetCount + " PROBLEMS AUTO-VERIFIED! Unlocking games until " + TrustedTimeOracle.UtcToIst(cutoffUtc).ToString("yyyy-MM-dd hh:mm tt") + " IST.");
                 }
 
                 if (changed)

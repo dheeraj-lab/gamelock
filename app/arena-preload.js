@@ -1,38 +1,58 @@
 const { ipcRenderer } = require('electron');
 
-let blockedPasteCount = 0;
 let lastNotifiedAcceptedText = '';
 
 function isOnProblemPage() {
   return /leetcode\.com\/problems\//i.test(window.location.href);
 }
 
-// Block external paste & drag-drop inside LeetCode problem pages
+// Track copies made INSIDE the app so internal copy-paste is allowed while external paste (e.g. ChatGPT) is blocked
+window.addEventListener('copy', () => {
+  try {
+    const sel = window.getSelection ? window.getSelection().toString() : '';
+    if (sel) {
+      ipcRenderer.send('arena:internal-copy', sel);
+    }
+    setTimeout(() => ipcRenderer.send('arena:capture-clipboard-as-internal'), 40);
+  } catch {}
+}, true);
+
+window.addEventListener('cut', () => {
+  try {
+    const sel = window.getSelection ? window.getSelection().toString() : '';
+    if (sel) {
+      ipcRenderer.send('arena:internal-copy', sel);
+    }
+    setTimeout(() => ipcRenderer.send('arena:capture-clipboard-as-internal'), 40);
+  } catch {}
+}, true);
+
 window.addEventListener('paste', (e) => {
   if (!isOnProblemPage()) return;
-  e.preventDefault();
-  e.stopPropagation();
-  e.stopImmediatePropagation();
-  blockedPasteCount++;
-  ipcRenderer.sendToHost('arena-paste-blocked', { blockedPasteCount });
+  try {
+    const pasted = (e.clipboardData && e.clipboardData.getData('text/plain')) || '';
+    const check = ipcRenderer.sendSync('arena:check-paste-sync', pasted);
+    if (check && !check.allowed) {
+      e.preventDefault();
+      e.stopPropagation();
+      e.stopImmediatePropagation();
+      ipcRenderer.sendToHost('arena-paste-blocked', { reason: check.reason || 'External paste blocked' });
+    }
+  } catch {}
 }, true);
 
 window.addEventListener('drop', (e) => {
   if (!isOnProblemPage()) return;
-  e.preventDefault();
-  e.stopPropagation();
-  e.stopImmediatePropagation();
-  blockedPasteCount++;
-  ipcRenderer.sendToHost('arena-paste-blocked', { blockedPasteCount });
-}, true);
-
-window.addEventListener('contextmenu', (e) => {
-  if (!isOnProblemPage()) return;
-  const inEditor = e.target && e.target.closest && e.target.closest('.monaco-editor, textarea, [contenteditable="true"]');
-  if (inEditor) {
-    e.preventDefault();
-    e.stopPropagation();
-  }
+  try {
+    const text = (e.dataTransfer && e.dataTransfer.getData('text/plain')) || '';
+    const check = ipcRenderer.sendSync('arena:check-paste-sync', text);
+    if (check && !check.allowed) {
+      e.preventDefault();
+      e.stopPropagation();
+      e.stopImmediatePropagation();
+      ipcRenderer.sendToHost('arena-paste-blocked', { reason: check.reason || 'External drop blocked' });
+    }
+  } catch {}
 }, true);
 
 // Detect Submit button click or Ctrl+Enter shortcut to trigger rapid background sync
